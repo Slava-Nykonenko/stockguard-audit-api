@@ -1,0 +1,145 @@
+import enum
+from datetime import datetime, date
+from decimal import Decimal
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from app.core.db import Base
+
+
+class MovementType(str, enum.Enum):
+    OPENING = "opening"
+    RECEIVED = "received"
+    DISPATCH = "dispatch"
+    CYCLE_COUNT = "cycle_count"
+    ADJUSTMENT = "adjustment"
+
+
+class AnomalyType(str, enum.Enum):
+    ORPHAN_SKU = "orphan_sku"
+    MISSING_STOCK = "missing_stock"
+    SURPLUS_STOCK = "surplus_stock"
+    OVERBILLED = "overbilled"
+    UNDERBILLED = "underbilled"
+
+
+class Severity(str, enum.Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class SKU(Base):
+    __tablename__ = "skus"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sku_code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    product_name: Mapped[str] = mapped_column(String(255))
+    standard_unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    
+    locations: Mapped[list["SkuLocation"]] = relationship(
+        back_populates="sku", cascade="all, delete-orphan"
+    )
+
+
+class SkuLocation(Base):
+    """Tracks where a SKU is stored and detects occupied-bin collisions."""
+    __tablename__ = "sku_locations"
+    __table_args__ = (
+        UniqueConstraint("location_code", "sku_code", name="uq_location_sku"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sku_id: Mapped[int] = mapped_column(
+        ForeignKey("skus.id", ondelete="CASCADE"), index=True
+    )
+    sku_code: Mapped[str] = mapped_column(String(64), index=True)
+    location_code: Mapped[str] = mapped_column(String(64), index=True)  # e.g. "A-04-B"
+    quantity_on_hand: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0.000"))
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    sku: Mapped["SKU"] = relationship(back_populates="locations")
+    
+    
+class StockMovement(Base):
+    """Append-only inventory ledger."""
+    __tablename__ = "stock_movements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sku_code: Mapped[str] = mapped_column(String(64), index=True)
+    movement_type: Mapped[MovementType] = mapped_column(Enum(MovementType))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    reference_id: Mapped[str | None] = mapped_column(String(100), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class InvoiceLine(Base):
+    __tablename__ = "invoice_lines"
+    __table_args__ = (
+        UniqueConstraint("invoice_id", "sku_code", name="uq_invoice_sku"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[str] = mapped_column(String(100), index=True)
+    supplier_name: Mapped[str | None] = mapped_column(String(255))
+    sku_code: Mapped[str] = mapped_column(String(64), index=True)
+    invoiced_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    invoiced_unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    invoice_date: Mapped[date] = mapped_column(Date, index=True)
+
+
+class ReconciliationRun(Base):
+    __tablename__ = "reconciliation_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    tolerance_pct: Mapped[Decimal] = mapped_column(Numeric(6, 4))
+    total_skus_checked: Mapped[int] = mapped_column(default=0)
+    anomalies_found: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    anomalies: Mapped[list["Anomaly"]] = relationship(
+        back_populates="run", cascade="all, delete-orphan"
+    )
+
+
+class Anomaly(Base):
+    __tablename__ = "anomalies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("reconciliation_runs.id", ondelete="CASCADE"), index=True
+    )
+    sku_code: Mapped[str] = mapped_column(String(64), index=True)
+    anomaly_type: Mapped[AnomalyType] = mapped_column(Enum(AnomalyType), index=True)
+    severity: Mapped[Severity] = mapped_column(Enum(Severity), index=True)
+    expected_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+    actual_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+    variance_value_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    details: Mapped[str] = mapped_column(Text)
+
+    run: Mapped["ReconciliationRun"] = relationship(back_populates="anomalies")
