@@ -17,7 +17,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.db import Base
 
 
-class MovementType(str, enum.Enum):
+class MovementTypeEnum(str, enum.Enum):
     OPENING = "opening"
     RECEIVED = "received"
     DISPATCH = "dispatch"
@@ -25,7 +25,7 @@ class MovementType(str, enum.Enum):
     ADJUSTMENT = "adjustment"
 
 
-class AnomalyType(str, enum.Enum):
+class AnomalyTypeEnum(str, enum.Enum):
     ORPHAN_SKU = "orphan_sku"
     MISSING_STOCK = "missing_stock"
     SURPLUS_STOCK = "surplus_stock"
@@ -33,7 +33,7 @@ class AnomalyType(str, enum.Enum):
     UNDERBILLED = "underbilled"
 
 
-class Severity(str, enum.Enum):
+class SeverityEnum(str, enum.Enum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
@@ -85,7 +85,7 @@ class StockMovement(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     sku_code: Mapped[str] = mapped_column(String(64), index=True)
-    movement_type: Mapped[MovementType] = mapped_column(Enum(MovementType))
+    movement_type: Mapped[MovementTypeEnum] = mapped_column(Enum(MovementTypeEnum))
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
     reference_id: Mapped[str | None] = mapped_column(String(100), index=True)
     occurred_at: Mapped[datetime] = mapped_column(
@@ -135,8 +135,8 @@ class Anomaly(Base):
         ForeignKey("reconciliation_runs.id", ondelete="CASCADE"), index=True
     )
     sku_code: Mapped[str] = mapped_column(String(64), index=True)
-    anomaly_type: Mapped[AnomalyType] = mapped_column(Enum(AnomalyType), index=True)
-    severity: Mapped[Severity] = mapped_column(Enum(Severity), index=True)
+    anomaly_type: Mapped[AnomalyTypeEnum] = mapped_column(Enum(AnomalyTypeEnum), index=True)
+    severity: Mapped[SeverityEnum] = mapped_column(Enum(SeverityEnum), index=True)
     expected_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
     actual_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
     variance_value_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
