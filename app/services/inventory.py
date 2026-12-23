@@ -1,10 +1,10 @@
-from fastapi import Request
+from fastapi import HTTPException, Request, status
 from sqlalchemy import asc, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.inventory import SKU, SkuLocation
-from app.schemas.inventory import SkuListItemSchema, SkuListViewSchema, SkuLocationListSchema
+from app.schemas.inventory import SkuListItemSchema, SkuListViewSchema, SkuLocationListSchema, SkuLocationViewSchema
 from app.utils.helpers import pagination_helper
 
 
@@ -92,3 +92,23 @@ async def get_sku_locations_list(
         prev_page=result["prev_page"],
         next_page=result["next_page"],
     )
+
+async def get_sku_by_code(db: AsyncSession, sku_code: str) -> SKU | None:
+    stmt = select(SKU).where(SKU.sku_code == sku_code).options(selectinload(SKU.locations))
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+async def get_sku_by_id(db: AsyncSession, id: int) -> SKU | None:
+    stmt = select(SKU).where(SKU.id == id).options(selectinload(SKU.locations))
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_sku_location_by_id(db: AsyncSession, id: int) -> SkuLocationViewSchema | None:
+    stmt = select(SkuLocation).where(SkuLocation.id == id)
+    result = await db.scalar(stmt)
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="SKU location not found"
+        )
+    return SkuLocationViewSchema.model_validate(result)

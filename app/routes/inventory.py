@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.schemas.inventory import SkuFilterParams, SkuListViewSchema, SkuLocationFilterParams, SkuLocationListSchema
-from app.services.inventory import get_sku_locations_list, get_skus_list
+from app.schemas.inventory import SkuFilterParams, SkuListItemSchema, SkuListViewSchema, SkuLocationFilterParams, SkuLocationListSchema, SkuLocationViewSchema
+from app.services.inventory import get_sku_by_id, get_sku_location_by_id, get_sku_locations_list, get_skus_list
 
 
 router = APIRouter(
@@ -34,6 +34,20 @@ async def get_skus(
         sort_by=params.sort_by
     )
 
+    
+@router.get("/skus/{id}", response_model=SkuListItemSchema)
+async def get_sku(
+    id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Retrieve a specific SKU by its ID.
+    """
+    return await get_sku_by_id(
+        db=db,
+        id=id
+    )
+        
 @router.get("/sku_locations", response_model=SkuLocationListSchema)
 async def get_sku_locations(
     request: Request,
@@ -52,4 +66,17 @@ async def get_sku_locations(
         filters=filters,
         page=params.page,
         per_page=params.per_page
+    )
+
+@router.get("/sku_locations/{id}", response_model=SkuLocationViewSchema)
+async def get_sku_location(
+    id: int,
+    db: AsyncSession = Depends(get_db)
+    ):
+    """
+    Retrieve a specific SKU location by its ID.
+    """
+    return await get_sku_location_by_id(
+        db=db,
+        id=id
     )
