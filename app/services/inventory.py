@@ -1,5 +1,6 @@
 from fastapi import HTTPException, Request, status
 from sqlalchemy import asc, desc, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -53,6 +54,82 @@ async def get_skus_list(
         next_page=result["next_page"],
     )
 
+async def get_sku_by_id(db: AsyncSession, id: int) -> SKU:
+    stmt = select(SKU).where(SKU.id == id).options(selectinload(SKU.locations))
+    result = await db.execute(stmt)
+    result = result.scalar_one_or_none()
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="SKU not found"
+        )
+    return result
+
+async def sku_create_service(db: AsyncSession, sku_data: dict) -> SkuListItemSchema:
+    new_sku = SKU(**sku_data)
+    db.add(new_sku)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Conflicting data provided"
+        )
+    stmt = select(SKU).where(SKU.id == new_sku.id).options(selectinload(SKU.locations))
+    result = await db.execute(stmt)
+    new_sku = result.scalar_one_or_none()
+    return SkuListItemSchema(
+        id=new_sku.id,
+        sku_code=new_sku.sku_code,
+        product_name=new_sku.product_name,
+        standard_unit_cost=new_sku.standard_unit_cost,
+        currency=new_sku.currency,
+        weight_kg=new_sku.weight_kg,
+        created_at=new_sku.created_at,
+        locations=new_sku.locations,
+    )
+
+async def sku_update_service(db: AsyncSession, id: int, sku_data: dict) -> SkuListItemSchema:
+    stmt = select(SKU).where(SKU.id == id).options(selectinload(SKU.locations))
+    result = await db.execute(stmt)
+    sku = result.scalar_one_or_none()
+    if not sku:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="SKU not found"
+        )
+    for key, value in sku_data.items():
+        setattr(sku, key, value)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Conflicting data provided"
+        )
+    stmt = select(SKU).where(SKU.id == sku.id).options(selectinload(SKU.locations))
+    result = await db.execute(stmt)
+    sku = result.scalar_one_or_none()
+    return SkuListItemSchema(
+        id=sku.id,
+        sku_code=sku.sku_code,
+        product_name=sku.product_name,
+        standard_unit_cost=sku.standard_unit_cost,
+        currency=sku.currency,
+        weight_kg=sku.weight_kg,
+        created_at=sku.created_at,
+        locations=sku.locations,
+    )
+
+async def sku_delete_service(db: AsyncSession, id: int) -> None:
+    stmt = select(SKU).where(SKU.id == id)
+    result = await db.execute(stmt)
+    sku = result.scalar_one_or_none()
+    if not sku:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="SKU not found"
+        )
+    await db.delete(sku)
+    await db.commit()
+    return None
 
 async def get_sku_locations_list(
     request: Request,
@@ -93,22 +170,14 @@ async def get_sku_locations_list(
         next_page=result["next_page"],
     )
 
-async def get_sku_by_code(db: AsyncSession, sku_code: str) -> SKU | None:
-    stmt = select(SKU).where(SKU.sku_code == sku_code).options(selectinload(SKU.locations))
-    result = await db.execute(stmt)
-    return result.scalar_one_or_none()
-
-async def get_sku_by_id(db: AsyncSession, id: int) -> SKU | None:
-    stmt = select(SKU).where(SKU.id == id).options(selectinload(SKU.locations))
-    result = await db.execute(stmt)
-    return result.scalar_one_or_none()
 
 
-async def get_sku_location_by_id(db: AsyncSession, id: int) -> SkuLocationViewSchema | None:
+async def get_sku_location_by_id(db: AsyncSession, id: int) -> SkuLocation:
     stmt = select(SkuLocation).where(SkuLocation.id == id)
-    result = await db.scalar(stmt)
+    result = await db.execute(stmt)
+    result = result.scalar_one_or_none()
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="SKU location not found"
         )
-    return SkuLocationViewSchema.model_validate(result)
+    return result

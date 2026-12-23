@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.schemas.inventory import SkuFilterParams, SkuListItemSchema, SkuListViewSchema, SkuLocationFilterParams, SkuLocationListSchema, SkuLocationViewSchema
-from app.services.inventory import get_sku_by_id, get_sku_location_by_id, get_sku_locations_list, get_skus_list
+from app.schemas.inventory import SkuCreateSchema, SkuFilterParams, SkuListItemSchema, SkuListViewSchema, SkuLocationFilterParams, SkuLocationListSchema, SkuLocationViewSchema, SkuUpdateSchema
+from app.services.inventory import get_sku_by_id, get_sku_location_by_id, get_sku_locations_list, get_skus_list, sku_create_service, sku_delete_service, sku_update_service
 
 
 router = APIRouter(
@@ -33,8 +33,41 @@ async def get_skus(
         per_page=params.per_page,
         sort_by=params.sort_by
     )
-
     
+
+@router.post("/skus", response_model=SkuListItemSchema, status_code=201)
+async def create_sku(
+    sku_data: SkuCreateSchema,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Create a new SKU in the inventory.
+    """
+    return await sku_create_service(sku_data=sku_data.model_dump(), db=db)
+
+
+@router.patch("/skus/{id}", response_model=SkuListItemSchema)
+async def update_sku(
+    id: int,
+    sku_data: SkuUpdateSchema,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Update an existing SKU in the inventory.
+    """
+    return await sku_update_service(db=db, id=id, sku_data=sku_data.model_dump(exclude_unset=True)) 
+
+
+@router.delete("/skus/{id}", status_code=204)
+async def delete_sku(
+    id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Delete an existing SKU from the inventory.
+    """
+    return await sku_delete_service(db=db, id=id)
+
 @router.get("/skus/{id}", response_model=SkuListItemSchema)
 async def get_sku(
     id: int,
