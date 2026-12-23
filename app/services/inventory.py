@@ -1,0 +1,54 @@
+from fastapi import Request
+from sqlalchemy import asc, desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.inventory import SKU, SkuLocation
+from app.schemas.inventory import SkuListItemSchema, SkuListViewSchema
+from app.utils.helpers import pagination_helper
+
+
+async def get_skus_list(
+    request: Request,
+    db: AsyncSession,
+    filters: dict,
+    page: int,
+    per_page: int,
+    sort_by: str
+):
+    stmt = select(SKU)
+    if filters.get("product_name"):
+        stmt = stmt.where(SKU.product_name.ilike(f"%{filters['product_name']}%"))
+    if filters.get("sku_code"):
+        stmt = stmt.where(SKU.sku_code == filters["sku_code"])
+    elif sort_by == "alphabetical":
+        stmt = stmt.order_by(asc(SKU.product_name))
+    else:
+        stmt = stmt.order_by(desc(SKU.created_at))
+
+    result = await pagination_helper(
+        request=request, db=db, stmt=stmt, page=page, per_page=per_page, load_options=[selectinload(SKU.locations)]
+    )
+
+    items_response = []
+    for item in result["items"]:
+        items_response.append(
+            SkuListItemSchema(
+                id=item.id,
+                sku_code=item.sku_code,
+                product_name=item.product_name,
+                standard_unit_cost=item.standard_unit_cost,
+                currency=item.currency,
+                weight_kg=item.weight_kg,
+                created_at=item.created_at,
+                locations=item.locations,
+            )
+        )
+
+    return SkuListViewSchema(
+        items=items_response,
+        total_items=result["total_items"],
+        total_pages=result["total_pages"],
+        prev_page=result["prev_page"],
+        next_page=result["next_page"],
+    )
