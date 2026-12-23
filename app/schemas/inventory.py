@@ -4,6 +4,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.inventory import AnomalyTypeEnum, MovementTypeEnum, SeverityEnum
+from app.schemas.base import PaginatedResponse
 
         
 # SKU LOCATIONS SCHEMAS
@@ -52,10 +53,34 @@ class SkuCreateSchema(SkuBaseSchema):
     weight_kg: Decimal | None = Field(None, gt=0, description="The weight of the product in kilograms")
 
 
-class SkuViewSchema(SkuCreateSchema):
+class SkuListItemSchema(SkuCreateSchema):
     id: int = Field(..., description="The unique identifier for the SKU")
     created_at: datetime = Field(..., description="The timestamp when the product was created")
     locations: list[SkuLocationListSchema] = Field([], description="The locations associated with the product")
+
+
+class SkuListViewSchema(PaginatedResponse[SkuListItemSchema]):
+    pass
+
+
+class SkuFilterParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: int = Field(1, ge=1, description="Page number")
+    per_page: int = Field(
+        20,
+        ge=1,
+        le=100,
+        description="Number of items per page. Default is 20, maximum is 100.",
+    )
+    product_name: str | None = Field(
+        None, description="Search by product name (e.g. '?product_name=iphone')"
+    )
+    sort_by: str = Field(
+        "new",
+        pattern="^(new|alphabetical)$",
+        description="Options: new (default), alphabetical",
+    )
     
     
 class SkuUpdateSchema(BaseModel):
