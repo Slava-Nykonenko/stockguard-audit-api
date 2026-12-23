@@ -6,6 +6,18 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.models.inventory import AnomalyTypeEnum, MovementTypeEnum, SeverityEnum
 from app.schemas.base import PaginatedResponse
 
+
+class FilterParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    
+    page: int = Field(1, ge=1, description="Page number")
+    per_page: int = Field(
+        20,
+        ge=1,
+        le=100,
+        description="Number of items per page. Default is 20, maximum is 100.",
+    )
+    
         
 # SKU LOCATIONS SCHEMAS
 class SkuLocationBaseSchema(BaseModel):
@@ -24,13 +36,22 @@ class SkuLocationUpdateSchema(BaseModel):
     is_primary: bool | None = Field(None, description="Indicates if this is the primary location for the SKU")
 
     
-class SkuLocationListSchema(SkuLocationBaseSchema):
+class SkuLocationListItemSchema(SkuLocationBaseSchema):
     id: int = Field(..., description="The unique identifier for the SKU location")
     quantity_on_hand: Decimal = Field(..., description="The quantity of the SKU at this location")
     is_primary: bool = Field(..., description="Indicates if this is the primary location for the SKU")
 
 
-class SkuLocationViewSchema(SkuLocationListSchema):
+class SkuLocationListSchema(PaginatedResponse[SkuLocationListItemSchema]):
+    pass
+
+
+class SkuLocationFilterParams(FilterParams):
+    sku_code: str | None = Field(None, description="Search by SKU code (e.g. '?sku_code=SKU123')")
+    location_code: str | None = Field(None, description="Search by SKU location code (e.g. '?location_code=A-04-B')")
+
+
+class SkuLocationViewSchema(SkuLocationListItemSchema):
     sku_id: int = Field(..., description="The unique identifier for the associated SKU")
     sku_code: str = Field(..., description="The code of the associated SKU")
     updated_at: datetime = Field(..., description="The timestamp when the SKU location was last updated")
@@ -56,26 +77,18 @@ class SkuCreateSchema(SkuBaseSchema):
 class SkuListItemSchema(SkuCreateSchema):
     id: int = Field(..., description="The unique identifier for the SKU")
     created_at: datetime = Field(..., description="The timestamp when the product was created")
-    locations: list[SkuLocationListSchema] = Field([], description="The locations associated with the product")
+    locations: list[SkuLocationListItemSchema] = Field([], description="The locations associated with the product")
 
 
 class SkuListViewSchema(PaginatedResponse[SkuListItemSchema]):
     pass
 
 
-class SkuFilterParams(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    page: int = Field(1, ge=1, description="Page number")
-    per_page: int = Field(
-        20,
-        ge=1,
-        le=100,
-        description="Number of items per page. Default is 20, maximum is 100.",
-    )
+class SkuFilterParams(FilterParams):
     product_name: str | None = Field(
         None, description="Search by product name (e.g. '?product_name=iphone')"
     )
+    sku_code: str | None = Field(None, description="Search by SKU code (e.g. '?sku_code=SKU123')")
     sort_by: str = Field(
         "new",
         pattern="^(new|alphabetical)$",
@@ -89,7 +102,7 @@ class SkuUpdateSchema(BaseModel):
     standard_unit_cost: Decimal | None = Field(None, gt=0, description="The standard unit cost of the product")
     currency: str | None = Field(None, min_length=3, max_length=3, description="The currency of the product's cost")
     weight_kg: Decimal | None = Field(None, gt=0, description="The weight of the product in kilograms")
-    locations: list[SkuLocationListSchema] | None = Field(None, description="The locations associated with the product")
+    locations: list[SkuLocationListItemSchema] | None = Field(None, description="The locations associated with the product")
 
 
 # STOCK MOVEMENT SCHEMAS
