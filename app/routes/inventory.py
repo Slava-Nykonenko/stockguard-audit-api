@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.schemas.inventory import SkuFilterParams, SkuListViewSchema
-from app.services.inventory import get_skus_list
+from app.schemas.inventory import SkuFilterParams, SkuListViewSchema, SkuLocationFilterParams, SkuLocationListSchema
+from app.services.inventory import get_sku_locations_list, get_skus_list
 
 
 router = APIRouter(
@@ -32,4 +32,24 @@ async def get_skus(
         page=params.page,
         per_page=params.per_page,
         sort_by=params.sort_by
+    )
+
+@router.get("/sku_locations", response_model=SkuLocationListSchema)
+async def get_sku_locations(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    params: SkuLocationFilterParams = Depends()
+):
+    """
+    Retrieve a list of all SKU locations in the inventory.
+    """
+    filters = params.model_dump(
+        exclude={"page", "per_page"}, exclude_none=True
+    )
+    return await get_sku_locations_list(
+        request=request,
+        db=db,
+        filters=filters,
+        page=params.page,
+        per_page=params.per_page
     )
