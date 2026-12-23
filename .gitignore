@@ -2,3 +2,8 @@
 .env
 .idea/
 **__pycache__/
+.git/
+*.pyc
+.pytest_cache/
+*.xlsx
+*.csv

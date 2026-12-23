@@ -1,0 +1,214 @@
+from datetime import date, datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.models.inventory import AnomalyTypeEnum, MovementTypeEnum, SeverityEnum
+
+        
+# SKU LOCATIONS SCHEMAS
+class SkuLocationBaseSchema(BaseModel):
+    location_code: str = Field(..., min_length=1, max_length=100, description="The code of the location")
+    
+    model_config = ConfigDict(from_attributes=True)
+
+class SkuLocationCreateSchema(SkuLocationBaseSchema):
+    quantity_on_hand: Decimal = Field(..., ge=0, description="The quantity of the SKU at this location")
+    is_primary: bool = Field(..., description="Indicates if this is the primary location for the SKU")
+
+
+class SkuLocationUpdateSchema(BaseModel):
+    location_code: str | None = Field(None, min_length=1, max_length=100, description="The code of the location")
+    quantity_on_hand: Decimal | None = Field(None, ge=0, description="The updated quantity of the SKU at this location")
+    is_primary: bool | None = Field(None, description="Indicates if this is the primary location for the SKU")
+
+    
+class SkuLocationListSchema(SkuLocationBaseSchema):
+    id: int = Field(..., description="The unique identifier for the SKU location")
+    quantity_on_hand: Decimal = Field(..., description="The quantity of the SKU at this location")
+    is_primary: bool = Field(..., description="Indicates if this is the primary location for the SKU")
+
+
+class SkuLocationViewSchema(SkuLocationListSchema):
+    sku_id: int = Field(..., description="The unique identifier for the associated SKU")
+    sku_code: str = Field(..., description="The code of the associated SKU")
+    updated_at: datetime = Field(..., description="The timestamp when the SKU location was last updated")
+
+
+# SKU SCHEMAS
+class SkuBaseSchema(BaseModel):
+    sku_code: str | None = Field(None, min_length=3, max_length=20, description="The code of the product")
+    product_name: str | None = Field(None, min_length=3, max_length=100, description="The name of the product")
+
+    model_config = ConfigDict(from_attributes=True)
+    
+    
+class SkuCreateSchema(SkuBaseSchema):
+    standard_unit_cost: Decimal = Field(..., gt=0, description="The standard unit cost of the product")
+    currency: str = Field(
+        default="EUR", min_length=3, max_length=3, 
+        description="The currency of the product's cost"
+        )
+    weight_kg: Decimal | None = Field(None, gt=0, description="The weight of the product in kilograms")
+
+
+class SkuViewSchema(SkuCreateSchema):
+    id: int = Field(..., description="The unique identifier for the SKU")
+    created_at: datetime = Field(..., description="The timestamp when the product was created")
+    locations: list[SkuLocationListSchema] = Field([], description="The locations associated with the product")
+    
+    
+class SkuUpdateSchema(BaseModel):
+    sku_code: str | None = Field(None, min_length=3, max_length=20, description="The code of the product")
+    product_name: str | None = Field(None, min_length=3, max_length=100, description="The name of the product")
+    standard_unit_cost: Decimal | None = Field(None, gt=0, description="The standard unit cost of the product")
+    currency: str | None = Field(None, min_length=3, max_length=3, description="The currency of the product's cost")
+    weight_kg: Decimal | None = Field(None, gt=0, description="The weight of the product in kilograms")
+    locations: list[SkuLocationListSchema] | None = Field(None, description="The locations associated with the product")
+
+
+# STOCK MOVEMENT SCHEMAS
+class StockMovementBaseSchema(BaseModel):
+    sku_code: str = Field(..., min_length=3, max_length=20, description="The code of the product")
+    movement_type: MovementTypeEnum = Field(..., description="The type of stock movement (e.g., 'IN', 'OUT')")
+    quantity: Decimal = Field(..., description="The quantity of the stock movement")
+    reference_id: str | None = Field(None, max_length=100, description="An optional reference ID for the stock movement")
+    occurred_at: datetime | None = Field(None, description="The timestamp when the stock movement occurred")
+    notes: str | None = Field(None, description="Optional notes about the stock movement")
+
+    model_config = ConfigDict(from_attributes=True)
+    
+
+class StockMovementCreateSchema(StockMovementBaseSchema):
+    pass
+
+
+class StockMovementUpdateSchema(BaseModel):
+    notes: str | None = Field(None, description="Optional notes about the stock movement")
+    
+    
+class StockMovementListViewSchema(StockMovementBaseSchema):
+    id: int = Field(..., description="The unique identifier for the stock movement")
+    created_at: datetime = Field(..., description="The timestamp when the stock movement was created")
+
+
+class StockMovementViewSchema(StockMovementListViewSchema):
+    pass
+
+
+# INVOICE LINE SCHEMAS
+class InvoiceLineMixin:
+    invoiced_qty: Decimal = Field(..., gt=0, description="The quantity invoiced")
+    invoiced_unit_cost: Decimal = Field(..., gt=0, description="The unit cost invoiced")
+
+
+class InvoiceLineBaseSchema(BaseModel):
+    invoice_id: str = Field(..., min_length=1, max_length=100, description="The ID of the invoice")
+    supplier_name: str | None = Field(None, max_length=255, description="The name of the supplier")
+    sku_code: str = Field(..., min_length=3, max_length=20, description="The code of the product")
+    invoice_date: date = Field(..., description="The date of the invoice")
+
+    model_config = ConfigDict(from_attributes=True)
+    
+
+class InvoiceLineCreateSchema(InvoiceLineBaseSchema, InvoiceLineMixin):
+    pass
+
+
+class InvoiceLineUpdateSchema(BaseModel):
+    invoice_id: str | None = Field(None, min_length=1, max_length=100, description="The ID of the invoice")
+    supplier_name: str | None = Field(None, max_length=255, description="The name of the supplier")
+    sku_code: str | None = Field(None, min_length=3, max_length=20, description="The code of the product")
+    invoiced_qty: Decimal | None = Field(None, gt=0, description="The quantity invoiced")
+    invoiced_unit_cost: Decimal | None = Field(None, gt=0, description="The unit cost invoiced")
+    invoice_date: date | None = Field(None, description="The date of the invoice")
+
+
+class InvoiceLineListViewSchema(InvoiceLineBaseSchema):
+    id: int = Field(..., description="The unique identifier for the invoice line")
+    created_at: datetime = Field(..., description="The timestamp when the invoice line was created")
+
+
+class InvoiceLineViewSchema(InvoiceLineListViewSchema, InvoiceLineMixin):
+    pass
+
+
+# RECONCILIATION RUN SCHEMAS
+class ReconciliationRunBaseSchema(BaseModel):
+    period_start: date = Field(..., description="The start date of the reconciliation period")
+    period_end: date = Field(..., description="The end date of the reconciliation period")
+    tolerance_pct: Decimal = Field(..., ge=0, le=100, description="The tolerance percentage for discrepancies (e.g. 5.0 = 5%)")
+    total_skus_checked: int = Field(..., ge=0, description="The total number of SKUs checked during the reconciliation run")
+    
+    model_config = ConfigDict(from_attributes=True)
+    
+    @model_validator(mode="after")
+    def validate_run_period(self) -> "ReconciliationRunBaseSchema":
+        if self.period_start and self.period_end and self.period_end < self.period_start:
+            raise ValueError("period_end must be after period_start")
+
+        return self
+
+class ReconciliationRunCreateSchema(ReconciliationRunBaseSchema):
+    pass
+
+
+class ReconciliationRunUpdateSchema(BaseModel):
+    period_start: date | None = Field(None, description="The start date of the reconciliation period")
+    period_end: date | None = Field(None, description="The end date of the reconciliation period")
+    tolerance_pct: Decimal | None = Field(None, ge=0, le=100, description="The tolerance percentage for discrepancies (e.g. 5.0 = 5%)")
+    total_skus_checked: int | None = Field(None, ge=0, description="The total number of SKUs checked during the reconciliation run")
+    anomalies_found: int | None = Field(None, ge=0, description="The total number of anomalies found during the reconciliation run")
+    
+    
+class ReconciliationRunListViewSchema(ReconciliationRunBaseSchema):
+    id: int = Field(..., description="The unique identifier for the reconciliation run")
+    created_at: datetime = Field(..., description="The timestamp when the reconciliation run was created")
+    anomalies_found: int = Field(..., ge=0, description="The total number of anomalies found during the reconciliation run")
+    
+
+class ReconciliationRunViewSchema(ReconciliationRunListViewSchema):
+    anomalies: list["AnomalyViewSchema"] = Field(..., description="The list of anomalies found during the reconciliation run")
+    
+
+# ANOMALY SCHEMAS
+class AnomalyMixin:
+    anomaly_type: AnomalyTypeEnum = Field(..., description="The type of anomaly (e.g., 'orphan_sku', 'missing_stock')")
+    severity: SeverityEnum = Field(..., description="The severity of the anomaly (e.g., 'low', 'medium', 'high')")
+    expected_value: Decimal | None = Field(None, description="The expected value for the SKU")
+    actual_value: Decimal | None = Field(None, description="The actual value for the SKU")
+    variance_value_eur: Decimal | None = Field(None, description="The variance value in EUR for the SKU")
+    details: str | None = Field(None, description="Additional details about the anomaly")
+    
+
+class AnomalyBaseSchema(BaseModel):
+    run_id: int = Field(..., description="The ID of the reconciliation run")
+    sku_code: str = Field(..., min_length=3, max_length=64, description="The code of the product")
+    
+    model_config = ConfigDict(from_attributes=True)
+    
+
+class AnomalyCreateSchema(AnomalyBaseSchema, AnomalyMixin):
+    pass
+
+
+class AnomalyUpdateSchema(BaseModel):
+    run_id: int | None = Field(None, description="The ID of the reconciliation run")
+    sku_code: str | None = Field(None, min_length=3, max_length=64, description="The code of the product")
+    anomaly_type: AnomalyTypeEnum | None = Field(None, description="The type of anomaly (e.g., 'orphan_sku', 'missing_stock')")
+    severity: SeverityEnum | None = Field(None, description="The severity of the anomaly (e.g., 'low', 'medium', 'high')")
+    expected_value: Decimal | None = Field(None, description="The expected value for the SKU")
+    actual_value: Decimal | None = Field(None, description="The actual value for the SKU")
+    variance_value_eur: Decimal | None = Field(None, description="The variance value in EUR for the SKU")
+    details: str | None = Field(None, description="Additional details about the anomaly")
+    
+
+class AnomalyListViewSchema(AnomalyBaseSchema):
+    id: int = Field(..., description="The unique identifier for the anomaly")
+
+
+class AnomalyViewSchema(AnomalyListViewSchema, AnomalyMixin):
+    pass
+
+
+ReconciliationRunViewSchema.model_rebuild()
