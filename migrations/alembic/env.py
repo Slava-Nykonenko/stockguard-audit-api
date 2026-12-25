@@ -16,6 +16,7 @@ from app.models.inventory import (
     InvoiceLine,
     ReconciliationRun,
     Anomaly,
+    Location
 )  # noqa: F401
 
 # this is the Alembic Config object, which provides
