@@ -31,6 +31,10 @@ class AnomalyTypeEnum(str, enum.Enum):
     SURPLUS_STOCK = "surplus_stock"
     OVERBILLED = "overbilled"
     UNDERBILLED = "underbilled"
+    OVERWEIGHT = "overweight"
+    UNDERWEIGHT = "underweight"
+    NAME_MISMATCH = "name_mismatch"
+    NEGATIVE_STOCK = "negative_stock"
 
 
 class SeverityEnum(str, enum.Enum):
@@ -144,8 +148,10 @@ class Anomaly(Base):
     __tablename__ = "anomalies"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    run_id: Mapped[int] = mapped_column(
-        ForeignKey("reconciliation_runs.id", ondelete="CASCADE"), index=True
+    run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("reconciliation_runs.id", ondelete="SET NULL"), 
+        nullable=True, 
+        index=True
     )
     sku_code: Mapped[str] = mapped_column(String(64), index=True)
     anomaly_type: Mapped[AnomalyTypeEnum] = mapped_column(Enum(AnomalyTypeEnum), index=True)
