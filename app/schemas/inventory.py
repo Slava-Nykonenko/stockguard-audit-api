@@ -136,15 +136,15 @@ class StockMovementViewSchema(StockMovementListViewSchema):
 
 # INVOICE LINE SCHEMAS
 class InvoiceLineMixin:
-    invoiced_qty: Decimal = Field(..., gt=0, description="The quantity invoiced")
+    sku_code: str = Field(..., min_length=3, max_length=20, description="The code of the product")
     invoiced_unit_cost: Decimal = Field(..., gt=0, description="The unit cost invoiced")
 
 
 class InvoiceLineBaseSchema(BaseModel):
     invoice_id: str = Field(..., min_length=1, max_length=100, description="The ID of the invoice")
     supplier_name: str | None = Field(None, max_length=255, description="The name of the supplier")
-    sku_code: str = Field(..., min_length=3, max_length=20, description="The code of the product")
     invoice_date: date = Field(..., description="The date of the invoice")
+    invoiced_qty: Decimal = Field(..., gt=0, description="The quantity invoiced")
 
     model_config = ConfigDict(from_attributes=True)
     
@@ -162,12 +162,11 @@ class InvoiceLineUpdateSchema(BaseModel):
     invoice_date: date | None = Field(None, description="The date of the invoice")
 
 
-class InvoiceLineListViewSchema(InvoiceLineBaseSchema):
+class InvoiceLineListItemSchema(InvoiceLineBaseSchema, InvoiceLineMixin):
     id: int = Field(..., description="The unique identifier for the invoice line")
-    created_at: datetime = Field(..., description="The timestamp when the invoice line was created")
 
 
-class InvoiceLineViewSchema(InvoiceLineListViewSchema, InvoiceLineMixin):
+class InvoiceLineListViewSchema(PaginatedResponse[InvoiceLineListItemSchema]):
     pass
 
 
@@ -220,7 +219,7 @@ class AnomalyMixin:
     
 
 class AnomalyBaseSchema(BaseModel):
-    run_id: int = Field(..., description="The ID of the reconciliation run")
+    run_id: int | None = Field(None, description="The ID of the reconciliation run")
     sku_code: str = Field(..., min_length=3, max_length=64, description="The code of the product")
     
     model_config = ConfigDict(from_attributes=True)
@@ -249,4 +248,15 @@ class AnomalyViewSchema(AnomalyListViewSchema, AnomalyMixin):
     pass
 
 
+class GoodsReceivedSchema(SkuCreateSchema, InvoiceLineBaseSchema):
+    reference_id: str | None = Field(None, max_length=100, description="An optional reference ID for the goods received")
+    notes: str | None = Field(None, description="Optional notes about the goods received")
+
+
+class GoodReceivedRetrieveSchema(BaseModel):
+    sku: SkuListItemSchema
+    invoice: InvoiceLineListItemSchema
+    anomalies: list[AnomalyViewSchema]
+
+    
 ReconciliationRunViewSchema.model_rebuild()

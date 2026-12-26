@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.schemas.inventory import SkuCreateSchema, SkuFilterParams, SkuListItemSchema, SkuListViewSchema, SkuLocationFilterParams, SkuLocationListSchema, SkuLocationViewSchema, SkuUpdateSchema
-from app.services.inventory import get_sku_by_id, get_sku_location_by_id, get_sku_locations_list, get_skus_list, sku_create_service, sku_delete_service, sku_update_service
+from app.schemas.inventory import GoodReceivedRetrieveSchema, GoodsReceivedSchema, SkuCreateSchema, SkuFilterParams, SkuListItemSchema, SkuListViewSchema, SkuLocationFilterParams, SkuLocationListSchema, SkuLocationViewSchema, SkuUpdateSchema
+from app.services.inventory import get_sku_by_id, get_sku_location_by_id, get_sku_locations_list, get_skus_list, goods_received_service, sku_create_service, sku_delete_service, sku_update_service
 
 
 router = APIRouter(
@@ -113,3 +113,8 @@ async def get_sku_location(
         db=db,
         id=id
     )
+
+
+@router.post("/goods_received", response_model=GoodReceivedRetrieveSchema)
+async def goods_received(payload: GoodsReceivedSchema, db: AsyncSession = Depends(get_db)):
+    return await goods_received_service(db=db, product_data=payload.model_dump())
