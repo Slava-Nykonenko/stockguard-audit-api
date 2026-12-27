@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.schemas.inventory import (
+    AnomalyFilterParams,
+    AnomalyListViewSchema,
     GoodReceivedRetrieveSchema,
     GoodsReceivedSchema,
     SkuCreateSchema,
@@ -17,6 +19,7 @@ from app.schemas.inventory import (
     SkuUpdateSchema,
 )
 from app.services.inventory import (
+    get_anomalies_list,
     get_sku_by_id,
     get_sku_location_by_id,
     get_sku_locations_list,
@@ -121,3 +124,24 @@ async def goods_received(
     payload: GoodsReceivedSchema, db: AsyncSession = Depends(get_db)
 ):
     return await goods_received_service(db=db, product_data=payload.model_dump())
+
+@router.get("/amomalies", response_model=AnomalyListViewSchema)
+async def get_anomalies(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    params: AnomalyFilterParams = Depends(),
+):
+    """
+    Retrieve a list of Anomalies in the inventory.
+    """
+    filters = params.model_dump(
+        exclude={"page", "per_page", "sort_by"}, exclude_none=True
+    )
+    return await get_anomalies_list(
+        request=request,
+        db=db,
+        filters=filters,
+        page=params.page,
+        per_page=params.per_page,
+        sort_by=params.sort_by,
+    )

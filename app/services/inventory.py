@@ -1,7 +1,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import asc, desc, select, and_
+from sqlalchemy import asc, case, desc, select, and_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -18,9 +18,12 @@ from app.models.inventory import (
     StockMovement,
 )
 from app.schemas.inventory import (
+    AnomalyListItemSchema,
+    AnomalyListViewSchema,
     AnomalyViewSchema,
     GoodReceivedRetrieveSchema,
     InvoiceLineListItemSchema,
+    ReconciliationRunListViewSchema,
     SkuListItemSchema,
     SkuListViewSchema,
     SkuLocationListItemSchema,
@@ -338,13 +341,13 @@ async def detect_receipt_discrepancies(
     weight_diff, weight_pct = await _exceeds_pct_tolerance(
         existing_sku.weight_kg, weight_kg, weight_tolerance_pct
     )
-    if weight_kg and weight_diff is not None and existing_sku.weight_kg is not None:
+    if weight_diff:
         expected_weight = Decimal(str(existing_sku.weight_kg))
         actual_weight = Decimal(str(weight_kg))
         anomaly_type = (
-            AnomalyTypeEnum.OVERWEIGHT
+            AnomalyTypeEnum.UNDERWEIGHT
             if expected_weight > actual_weight
-            else AnomalyTypeEnum.UNDERWEIGHT
+            else AnomalyTypeEnum.OVERWEIGHT
         )
         abs_pct = abs(weight_pct) if weight_pct is not None else Decimal("0")
         anomalies.append(
@@ -567,7 +570,7 @@ async def goods_received_service(db: AsyncSession, product_data: dict):
         sku_model = (await db.execute(stmt_sku)).scalar_one_or_none()
         if sku_model is None:
             raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                status_code=status.HTTP_404_NOT_FOUND,
                 detail="SKU reload failed",
             )
     except HTTPException:
@@ -584,4 +587,70 @@ async def goods_received_service(db: AsyncSession, product_data: dict):
         sku=SkuListItemSchema.model_validate(sku_model),
         invoice=InvoiceLineListItemSchema.model_validate(invoice),
         anomalies=[AnomalyViewSchema.model_validate(anomaly) for anomaly in anomalies],
+    )
+
+
+async def get_anomalies_list(
+    request: Request,
+    db: AsyncSession,
+    filters: dict,
+    page: int,
+    per_page: int,
+    sort_by: str,
+):
+    stmt = select(Anomaly)
+    if filters.get("sku_code"):
+        stmt = stmt.where(Anomaly.sku_code == filters["sku_code"])
+    if filters.get("anomaly_type"):
+        stmt = stmt.where(Anomaly.anomaly_type == filters["anomaly_type"])
+    if filters.get("severity"):
+        stmt = stmt.where(Anomaly.severity == filters["severity"])
+    
+    reconciled = filters.get("reconciled")
+    if reconciled is True:
+        stmt = stmt.where(Anomaly.run_id.is_not(None))
+    elif reconciled is False:
+        stmt = stmt.where(Anomaly.run_id.is_(None))
+    
+    if sort_by == "old":
+        stmt = stmt.order_by(asc(Anomaly.created_at))
+    elif sort_by == "asc_severity" or sort_by == "desc_severity":
+        severity_rank = case(
+            (Anomaly.severity == SeverityEnum.HIGH, 1),
+            (Anomaly.severity == SeverityEnum.MEDIUM, 2),
+            (Anomaly.severity == SeverityEnum.LOW, 3),
+            else_=4,
+        )
+        if sort_by == "asc_severity":
+            stmt = stmt.order_by(severity_rank.asc(), desc(Anomaly.created_at))
+        else:
+            stmt = stmt.order_by(severity_rank.desc(), desc(Anomaly.created_at))
+    else:
+        stmt = stmt.order_by(desc(Anomaly.created_at))
+
+    result = await pagination_helper(
+        request=request,
+        db=db,
+        stmt=stmt,
+        page=page,
+        per_page=per_page,
+        load_options=[selectinload(Anomaly.run)],
+    )
+
+    items_response = []
+    for item in result["items"]:
+        items_response.append(
+            AnomalyListItemSchema(
+                id=item.id,
+                sku_code=item.sku_code,
+                created_at=item.created_at,
+            )
+        )
+
+    return AnomalyListViewSchema(
+        items=items_response,
+        total_items=result["total_items"],
+        total_pages=result["total_pages"],
+        prev_page=result["prev_page"],
+        next_page=result["next_page"],
     )

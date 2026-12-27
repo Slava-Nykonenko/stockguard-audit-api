@@ -30,9 +30,9 @@ async def pagination_helper(
     total_items = (await db.execute(count_stmt)).scalar_one()
     total_pages = (total_items + per_page - 1) // per_page
 
-    prev_page = generate_page_link(request, page - 1, per_page) if page > 1 else None
+    prev_page = await generate_page_link(request, page - 1, per_page) if page > 1 else None
     next_page = (
-        generate_page_link(request, page + 1, per_page) if page < total_pages else None
+        await generate_page_link(request, page + 1, per_page) if page < total_pages else None
     )
 
     page_stmt = stmt.offset(offset).limit(per_page)

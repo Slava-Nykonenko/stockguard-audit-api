@@ -338,7 +338,56 @@ class ReconciliationRunViewSchema(ReconciliationRunListViewSchema):
 
 
 # ANOMALY SCHEMAS
-class AnomalyMixin:
+class AnomalyBaseSchema(BaseModel):
+    sku_code: str = Field(
+        ..., min_length=3, max_length=64, description="The code of the product"
+    )
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AnomalyListItemSchema(AnomalyBaseSchema):
+    id: int = Field(..., description="The unique identifier for the anomaly")
+    created_at: datetime = Field(..., description="The creation date")
+
+
+class AnomalyFilterParams(FilterParams):
+    sku_code: str | None = Field(
+        None, description="Search by SKU code (e.g. '?sku_code=SL1234567890')"
+    )
+    anomaly_type: AnomalyTypeEnum | None = Field(
+        None,
+        description=(
+            "Filter by anomaly type (e.g. '?anomaly_type=missing_stock'). "
+            "Options: orphan_sku, missing_stock, surplus_stock, overbilled, "
+            "underbilled, overweight, underweight, name_mismatch, "
+            "negative_stock, currency_mismatch."
+        )
+    )
+    severity: SeverityEnum | None = Field(
+        None,
+        description="Filter by severity level (e.g. '?severity=medium'). Options: low, medium, high.",
+    )
+    reconciled: bool | None = Field(
+        None,
+        description=(
+            "Filter by reconciliation status (e.g. '?reconciled=true' for reconciled "
+            "anomalies, '?reconciled=false' for unreconciled anomalies). "
+            "Omit to return all anomalies."
+        ),
+    )
+    sort_by: str = Field(
+        "new",
+        pattern="^(new|old|asc_severity|desc_severity)$",
+        description="Sort order: new (default), old, asc_severity, desc_severity",
+    )
+
+
+class AnomalyListViewSchema(PaginatedResponse[AnomalyListItemSchema]):
+    pass
+
+
+class AnomalyViewSchema(AnomalyListItemSchema):
     anomaly_type: AnomalyTypeEnum = Field(
         ..., description="The type of anomaly (e.g., 'orphan_sku', 'missing_stock')"
     )
@@ -357,52 +406,10 @@ class AnomalyMixin:
     details: str | None = Field(
         None, description="Additional details about the anomaly"
     )
-
-
-class AnomalyBaseSchema(BaseModel):
-    run_id: int | None = Field(None, description="The ID of the reconciliation run")
-    sku_code: str = Field(
-        ..., min_length=3, max_length=64, description="The code of the product"
+    run: ReconciliationRunViewSchema | None = Field(
+        None, 
+        description="The related ReconciliationRun (if the anomaly is reconciled)"
     )
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class AnomalyCreateSchema(AnomalyBaseSchema, AnomalyMixin):
-    pass
-
-
-class AnomalyUpdateSchema(BaseModel):
-    run_id: int | None = Field(None, description="The ID of the reconciliation run")
-    sku_code: str | None = Field(
-        None, min_length=3, max_length=64, description="The code of the product"
-    )
-    anomaly_type: AnomalyTypeEnum | None = Field(
-        None, description="The type of anomaly (e.g., 'orphan_sku', 'missing_stock')"
-    )
-    severity: SeverityEnum | None = Field(
-        None, description="The severity of the anomaly (e.g., 'low', 'medium', 'high')"
-    )
-    expected_value: Decimal | None = Field(
-        None, description="The expected value for the SKU"
-    )
-    actual_value: Decimal | None = Field(
-        None, description="The actual value for the SKU"
-    )
-    variance_value_eur: Decimal | None = Field(
-        None, description="The variance value in EUR for the SKU"
-    )
-    details: str | None = Field(
-        None, description="Additional details about the anomaly"
-    )
-
-
-class AnomalyListViewSchema(AnomalyBaseSchema):
-    id: int = Field(..., description="The unique identifier for the anomaly")
-
-
-class AnomalyViewSchema(AnomalyListViewSchema, AnomalyMixin):
-    pass
 
 
 class GoodsReceivedSchema(SkuCreateSchema, InvoiceLineBaseSchema):
