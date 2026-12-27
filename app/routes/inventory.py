@@ -4,20 +4,38 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.schemas.inventory import GoodReceivedRetrieveSchema, GoodsReceivedSchema, SkuCreateSchema, SkuFilterParams, SkuListItemSchema, SkuListViewSchema, SkuLocationFilterParams, SkuLocationListSchema, SkuLocationViewSchema, SkuUpdateSchema
-from app.services.inventory import get_sku_by_id, get_sku_location_by_id, get_sku_locations_list, get_skus_list, goods_received_service, sku_create_service, sku_delete_service, sku_update_service
+from app.schemas.inventory import (
+    GoodReceivedRetrieveSchema,
+    GoodsReceivedSchema,
+    SkuCreateSchema,
+    SkuFilterParams,
+    SkuListItemSchema,
+    SkuListViewSchema,
+    SkuLocationFilterParams,
+    SkuLocationListSchema,
+    SkuLocationViewSchema,
+    SkuUpdateSchema,
+)
+from app.services.inventory import (
+    get_sku_by_id,
+    get_sku_location_by_id,
+    get_sku_locations_list,
+    get_skus_list,
+    goods_received_service,
+    sku_create_service,
+    sku_delete_service,
+    sku_update_service,
+)
 
 
-router = APIRouter(
-    prefix="/inventory",
-    tags=["inventory"]
-    )
+router = APIRouter(prefix="/inventory", tags=["inventory"])
+
 
 @router.get("/skus", response_model=SkuListViewSchema)
 async def get_skus(
     request: Request,
     db: AsyncSession = Depends(get_db),
-    params: SkuFilterParams = Depends()
+    params: SkuFilterParams = Depends(),
 ):
     """
     Retrieve a list of all SKUs in the inventory.
@@ -31,15 +49,12 @@ async def get_skus(
         filters=filters,
         page=params.page,
         per_page=params.per_page,
-        sort_by=params.sort_by
+        sort_by=params.sort_by,
     )
-    
+
 
 @router.post("/skus", response_model=SkuListItemSchema, status_code=201)
-async def create_sku(
-    sku_data: SkuCreateSchema,
-    db: AsyncSession = Depends(get_db)
-):
+async def create_sku(sku_data: SkuCreateSchema, db: AsyncSession = Depends(get_db)):
     """
     Create a new SKU in the inventory.
     """
@@ -48,73 +63,61 @@ async def create_sku(
 
 @router.patch("/skus/{id}", response_model=SkuListItemSchema)
 async def update_sku(
-    id: int,
-    sku_data: SkuUpdateSchema,
-    db: AsyncSession = Depends(get_db)
+    id: int, sku_data: SkuUpdateSchema, db: AsyncSession = Depends(get_db)
 ):
     """
     Update an existing SKU in the inventory.
     """
-    return await sku_update_service(db=db, id=id, sku_data=sku_data.model_dump(exclude_unset=True)) 
+    return await sku_update_service(
+        db=db, id=id, sku_data=sku_data.model_dump(exclude_unset=True)
+    )
 
 
 @router.delete("/skus/{id}", status_code=204)
-async def delete_sku(
-    id: int,
-    db: AsyncSession = Depends(get_db)
-):
+async def delete_sku(id: int, db: AsyncSession = Depends(get_db)):
     """
     Delete an existing SKU from the inventory.
     """
     return await sku_delete_service(db=db, id=id)
 
+
 @router.get("/skus/{id}", response_model=SkuListItemSchema)
-async def get_sku(
-    id: int,
-    db: AsyncSession = Depends(get_db)
-):
+async def get_sku(id: int, db: AsyncSession = Depends(get_db)):
     """
     Retrieve a specific SKU by its ID.
     """
-    return await get_sku_by_id(
-        db=db,
-        id=id
-    )
-        
+    return await get_sku_by_id(db=db, id=id)
+
+
 @router.get("/sku_locations", response_model=SkuLocationListSchema)
 async def get_sku_locations(
     request: Request,
     db: AsyncSession = Depends(get_db),
-    params: SkuLocationFilterParams = Depends()
+    params: SkuLocationFilterParams = Depends(),
 ):
     """
     Retrieve a list of all SKU locations in the inventory.
     """
-    filters = params.model_dump(
-        exclude={"page", "per_page"}, exclude_none=True
-    )
+    filters = params.model_dump(exclude={"page", "per_page"}, exclude_none=True)
     return await get_sku_locations_list(
         request=request,
         db=db,
         filters=filters,
         page=params.page,
-        per_page=params.per_page
+        per_page=params.per_page,
     )
 
+
 @router.get("/sku_locations/{id}", response_model=SkuLocationViewSchema)
-async def get_sku_location(
-    id: int,
-    db: AsyncSession = Depends(get_db)
-    ):
+async def get_sku_location(id: int, db: AsyncSession = Depends(get_db)):
     """
     Retrieve a specific SKU location by its ID.
     """
-    return await get_sku_location_by_id(
-        db=db,
-        id=id
-    )
+    return await get_sku_location_by_id(db=db, id=id)
 
 
 @router.post("/goods_received", response_model=GoodReceivedRetrieveSchema)
-async def goods_received(payload: GoodsReceivedSchema, db: AsyncSession = Depends(get_db)):
+async def goods_received(
+    payload: GoodsReceivedSchema, db: AsyncSession = Depends(get_db)
+):
     return await goods_received_service(db=db, product_data=payload.model_dump())

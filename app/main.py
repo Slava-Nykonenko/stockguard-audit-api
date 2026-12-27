@@ -6,7 +6,7 @@ from app.core.db import engine
 from app.routes.inventory import router as inventory_router
 
 app = FastAPI(
-    title=settings.app_name,
+    title=settings.APP_NAME,
     description="Three-way inventory & invoice reconciliation API with audit trails.",
     version="0.1.0",
 )
@@ -17,5 +17,6 @@ async def health_check():
     async with engine.connect() as conn:
         await conn.execute(text("SELECT 1"))
     return {"status": "ok", "database": "connected"}
+
 
 app.include_router(inventory_router)

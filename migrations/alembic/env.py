@@ -9,15 +9,15 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import settings
 from app.core.db import Base
-from app.models.inventory import (
+from app.models.inventory import (  # noqa: F401
     SKU,
+    Anomaly,
+    InvoiceLine,
+    Location,
+    ReconciliationRun,
     SkuLocation,
     StockMovement,
-    InvoiceLine,
-    ReconciliationRun,
-    Anomaly,
-    Location
-)  # noqa: F401
+)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -28,7 +28,7 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", settings.database_url)
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 
 # add your model's MetaData object here
 # for 'autogenerate' support

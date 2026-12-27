@@ -5,15 +5,13 @@ Revises: 6d90561da8d1
 Create Date: 2026-12-25 22:39:54.908378
 
 """
-from typing import Sequence, Union
 
-from alembic import op
-import sqlalchemy as sa
+from typing import Sequence, Union
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'ea7595f44a76'
-down_revision: Union[str, Sequence[str], None] = '6d90561da8d1'
+revision: str = "ea7595f44a76"
+down_revision: Union[str, Sequence[str], None] = "6d90561da8d1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

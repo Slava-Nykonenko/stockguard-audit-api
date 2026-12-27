@@ -5,6 +5,7 @@ Revises: a1a7ab5c0640
 Create Date: 2026-12-26 21:12:27.502690
 
 """
+
 from typing import Sequence, Union
 
 from alembic import op
@@ -12,8 +13,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '12d51fb782cf'
-down_revision: Union[str, Sequence[str], None] = 'a1a7ab5c0640'
+revision: str = "12d51fb782cf"
+down_revision: Union[str, Sequence[str], None] = "a1a7ab5c0640"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
