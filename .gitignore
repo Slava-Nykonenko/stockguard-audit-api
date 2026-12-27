@@ -7,3 +7,5 @@
 .pytest_cache/
 *.xlsx
 *.csv
+.mypy_cache
+.ruff_cache
