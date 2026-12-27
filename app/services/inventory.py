@@ -654,3 +654,14 @@ async def get_anomalies_list(
         prev_page=result["prev_page"],
         next_page=result["next_page"],
     )
+
+async def anomaly_retrieve_service(db: AsyncSession, anomaly_id: int):
+    stmt = select(Anomaly).where(Anomaly.id == anomaly_id).options(selectinload(Anomaly.run))
+    result = await db.execute(stmt)
+    anomaly = result.scalar_one_or_none()
+    if anomaly is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Anomaly not found"
+        )
+    return AnomalyViewSchema.model_validate(anomaly)

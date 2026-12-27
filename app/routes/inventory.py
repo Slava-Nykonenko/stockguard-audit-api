@@ -7,6 +7,7 @@ from app.core.db import get_db
 from app.schemas.inventory import (
     AnomalyFilterParams,
     AnomalyListViewSchema,
+    AnomalyViewSchema,
     GoodReceivedRetrieveSchema,
     GoodsReceivedSchema,
     SkuCreateSchema,
@@ -19,6 +20,7 @@ from app.schemas.inventory import (
     SkuUpdateSchema,
 )
 from app.services.inventory import (
+    anomaly_retrieve_service,
     get_anomalies_list,
     get_sku_by_id,
     get_sku_location_by_id,
@@ -145,3 +147,8 @@ async def get_anomalies(
         per_page=params.per_page,
         sort_by=params.sort_by,
     )
+
+
+@router.get("/anomalies/{id}", response_model=AnomalyViewSchema)
+async def anomaly_retrieve(id: int, db: AsyncSession = Depends(get_db)):
+    return await anomaly_retrieve_service(db=db, anomaly_id=id)
