@@ -1,15 +1,31 @@
-from typing import List
 from decimal import ROUND_HALF_UP, Decimal
 
-from asyncpg import connection
 from fastapi import HTTPException, Request, status
 from sqlalchemy import asc, desc, select, and_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.inventory import SKU, Anomaly, AnomalyTypeEnum, InvoiceLine, Location, MovementTypeEnum, SeverityEnum, SkuLocation, StockMovement
-from app.schemas.inventory import GoodReceivedRetrieveSchema, SkuListItemSchema, SkuListViewSchema, SkuLocationListItemSchema, SkuLocationListSchema
+from app.models.inventory import (
+    SKU,
+    Anomaly,
+    AnomalyTypeEnum,
+    InvoiceLine,
+    Location,
+    MovementTypeEnum,
+    SeverityEnum,
+    SkuLocation,
+    StockMovement,
+)
+from app.schemas.inventory import (
+    AnomalyViewSchema,
+    GoodReceivedRetrieveSchema,
+    InvoiceLineListItemSchema,
+    SkuListItemSchema,
+    SkuListViewSchema,
+    SkuLocationListItemSchema,
+    SkuLocationListSchema,
+)
 from app.utils.helpers import pagination_helper
 
 
@@ -22,7 +38,7 @@ async def get_skus_list(
     filters: dict,
     page: int,
     per_page: int,
-    sort_by: str
+    sort_by: str,
 ):
     stmt = select(SKU)
     if filters.get("product_name"):
@@ -35,7 +51,12 @@ async def get_skus_list(
         stmt = stmt.order_by(desc(SKU.created_at))
 
     result = await pagination_helper(
-        request=request, db=db, stmt=stmt, page=page, per_page=per_page, load_options=[selectinload(SKU.locations)]
+        request=request,
+        db=db,
+        stmt=stmt,
+        page=page,
+        per_page=per_page,
+        load_options=[selectinload(SKU.locations)],
     )
 
     items_response = []
@@ -49,7 +70,10 @@ async def get_skus_list(
                 currency=item.currency,
                 weight_kg=item.weight_kg,
                 created_at=item.created_at,
-                locations=item.locations,
+                locations=[
+                    SkuLocationListItemSchema.model_validate(loc)
+                    for loc in item.locations
+                ],
             )
         )
 
@@ -61,15 +85,17 @@ async def get_skus_list(
         next_page=result["next_page"],
     )
 
+
 async def get_sku_by_id(db: AsyncSession, id: int) -> SKU:
     stmt = select(SKU).where(SKU.id == id).options(selectinload(SKU.locations))
     result = await db.execute(stmt)
-    result = result.scalar_one_or_none()
-    if not result:
+    sku = result.scalar_one_or_none()
+    if not sku:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="SKU not found"
         )
-    return result
+    return sku
+
 
 async def sku_create_service(db: AsyncSession, sku_data: dict) -> SkuListItemSchema:
     new_sku = SKU(**sku_data)
@@ -83,19 +109,29 @@ async def sku_create_service(db: AsyncSession, sku_data: dict) -> SkuListItemSch
         )
     stmt = select(SKU).where(SKU.id == new_sku.id).options(selectinload(SKU.locations))
     result = await db.execute(stmt)
-    new_sku = result.scalar_one_or_none()
+    loaded_sku = result.scalar_one_or_none()
+    if loaded_sku is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="SKU reload failed"
+        )
     return SkuListItemSchema(
-        id=new_sku.id,
-        sku_code=new_sku.sku_code,
-        product_name=new_sku.product_name,
-        standard_unit_cost=new_sku.standard_unit_cost,
-        currency=new_sku.currency,
-        weight_kg=new_sku.weight_kg,
-        created_at=new_sku.created_at,
-        locations=new_sku.locations,
+        id=loaded_sku.id,
+        sku_code=loaded_sku.sku_code,
+        product_name=loaded_sku.product_name,
+        standard_unit_cost=loaded_sku.standard_unit_cost,
+        currency=loaded_sku.currency,
+        weight_kg=loaded_sku.weight_kg,
+        created_at=loaded_sku.created_at,
+        locations=[
+            SkuLocationListItemSchema.model_validate(loc)
+            for loc in loaded_sku.locations
+        ],
     )
 
-async def sku_update_service(db: AsyncSession, id: int, sku_data: dict) -> SkuListItemSchema:
+
+async def sku_update_service(
+    db: AsyncSession, id: int, sku_data: dict
+) -> SkuListItemSchema:
     stmt = select(SKU).where(SKU.id == id).options(selectinload(SKU.locations))
     result = await db.execute(stmt)
     sku = result.scalar_one_or_none()
@@ -115,6 +151,10 @@ async def sku_update_service(db: AsyncSession, id: int, sku_data: dict) -> SkuLi
     stmt = select(SKU).where(SKU.id == sku.id).options(selectinload(SKU.locations))
     result = await db.execute(stmt)
     sku = result.scalar_one_or_none()
+    if sku is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="SKU reload failed"
+        )
     return SkuListItemSchema(
         id=sku.id,
         sku_code=sku.sku_code,
@@ -123,8 +163,11 @@ async def sku_update_service(db: AsyncSession, id: int, sku_data: dict) -> SkuLi
         currency=sku.currency,
         weight_kg=sku.weight_kg,
         created_at=sku.created_at,
-        locations=sku.locations,
+        locations=[
+            SkuLocationListItemSchema.model_validate(loc) for loc in sku.locations
+        ],
     )
+
 
 async def sku_delete_service(db: AsyncSession, id: int) -> None:
     stmt = select(SKU).where(SKU.id == id)
@@ -138,36 +181,29 @@ async def sku_delete_service(db: AsyncSession, id: int) -> None:
     await db.commit()
     return None
 
+
 async def get_sku_locations_list(
-    request: Request,
-    db: AsyncSession,
-    filters: dict,
-    page: int,
-    per_page: int
+    request: Request, db: AsyncSession, filters: dict, page: int, per_page: int
 ):
     stmt = select(SkuLocation)
     if filters.get("sku_code"):
         stmt = stmt.where(SkuLocation.sku_code.ilike(f"%{filters['sku_code']}%"))
     if filters.get("location_code"):
-        stmt = stmt.where(SkuLocation.location_code.ilike(f"%{filters['location_code']}%"))
+        stmt = stmt.where(
+            SkuLocation.location_code.ilike(f"%{filters['location_code']}%")
+        )
 
     result = await pagination_helper(
-        request=request, db=db, stmt=stmt.order_by(SkuLocation.id.asc()), page=page, per_page=per_page
+        request=request,
+        db=db,
+        stmt=stmt.order_by(SkuLocation.id.asc()),
+        page=page,
+        per_page=per_page,
     )
 
     items_response = []
     for item in result["items"]:
-        items_response.append(
-            {
-                "id": item.id,
-                "sku_id": item.sku_id,
-                "sku_code": item.sku_code,
-                "location_code": item.location_code,
-                "quantity_on_hand": item.quantity_on_hand,
-                "is_primary": item.is_primary,
-                "updated_at": item.updated_at,
-            }
-        )
+        items_response.append(SkuLocationListItemSchema.model_validate(item))
 
     return SkuLocationListSchema(
         items=items_response,
@@ -181,20 +217,24 @@ async def get_sku_locations_list(
 async def get_sku_location_by_id(db: AsyncSession, id: int) -> SkuLocation:
     stmt = select(SkuLocation).where(SkuLocation.id == id)
     result = await db.execute(stmt)
-    result = result.scalar_one_or_none()
-    if not result:
+    sku_location = result.scalar_one_or_none()
+    if not sku_location:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="SKU location not found"
         )
-    return result
+    return sku_location
 
 
-async def _exceeds_pct_tolerance(expected: Decimal | None, actual: Decimal | None, tolerance_pct: Decimal) -> tuple[bool, Decimal | None]:
+async def _exceeds_pct_tolerance(
+    expected: Decimal | None, actual: Decimal | None, tolerance_pct: Decimal
+) -> tuple[bool, Decimal | None]:
     if expected is None or actual is None:
         return False, None
     if expected == Decimal("0"):
         return (actual != Decimal("0")), None
-    pct = (((actual - expected) / expected) * Decimal("100")).quantize(TWO_DP, rounding=ROUND_HALF_UP)
+    pct = (((actual - expected) / expected) * Decimal("100")).quantize(
+        TWO_DP, rounding=ROUND_HALF_UP
+    )
     return abs(pct) > tolerance_pct, pct
 
 
@@ -208,18 +248,24 @@ async def classify_severity(
 ) -> SeverityEnum:
     if negative_stock:
         return SeverityEnum.HIGH
+    if anomaly_type == AnomalyTypeEnum.CURRENCY_MISMATCH:
+        return SeverityEnum.MEDIUM
 
     if anomaly_type == AnomalyTypeEnum.OVERBILLED:
         if abs_variance_eur >= Decimal("1000") or abs_variance_pct > Decimal("25"):
             return SeverityEnum.HIGH
-        if abs_variance_eur >= Decimal("250") or abs_variance_pct > tolerance_pct * Decimal("2"):
+        if abs_variance_eur >= Decimal(
+            "250"
+        ) or abs_variance_pct > tolerance_pct * Decimal("2"):
             return SeverityEnum.MEDIUM
         return SeverityEnum.LOW
 
     if anomaly_type == AnomalyTypeEnum.UNDERBILLED:
         if abs_variance_eur >= Decimal("2500"):
             return SeverityEnum.HIGH
-        if abs_variance_eur >= Decimal("500") or abs_variance_pct > tolerance_pct * Decimal("2"):
+        if abs_variance_eur >= Decimal(
+            "500"
+        ) or abs_variance_pct > tolerance_pct * Decimal("2"):
             return SeverityEnum.MEDIUM
         return SeverityEnum.LOW
 
@@ -258,19 +304,32 @@ async def detect_receipt_discrepancies(
     cost_diff, cost_pct = await _exceeds_pct_tolerance(
         existing_sku.standard_unit_cost, invoiced_cost, cost_tolerance_pct
     )
-    if cost_diff:
-        anomaly_type = AnomalyTypeEnum.OVERBILLED if invoiced_cost > existing_sku.standard_unit_cost else AnomalyTypeEnum.UNDERBILLED
+    if (
+        cost_diff
+        and invoiced_cost is not None
+        and existing_sku.standard_unit_cost is not None
+    ):
+        expected_cost = Decimal(str(existing_sku.standard_unit_cost))
+        actual_cost = Decimal(str(invoiced_cost))
+        anomaly_type = (
+            AnomalyTypeEnum.OVERBILLED
+            if actual_cost > expected_cost
+            else AnomalyTypeEnum.UNDERBILLED
+        )
+        abs_pct = abs(cost_pct) if cost_pct is not None else Decimal("0")
         anomalies.append(
             Anomaly(
                 sku_code=existing_sku.sku_code,
                 anomaly_type=anomaly_type,
-                severity=await classify_severity(anomaly_type=anomaly_type, abs_variance_pct=abs(cost_pct)),
-                expected_value=existing_sku.standard_unit_cost,
-                actual_value=Decimal(str(invoiced_cost)),
-                variance_value_eur=Decimal(str(abs(invoiced_cost - existing_sku.standard_unit_cost))),
+                severity=await classify_severity(
+                    anomaly_type=anomaly_type, abs_variance_pct=abs_pct
+                ),
+                expected_value=expected_cost,
+                actual_value=actual_cost,
+                variance_value_eur=abs(actual_cost - expected_cost),
                 details=(
-                    f"Existing={existing_sku.standard_unit_cost}, "
-                    f"Invoiced={invoiced_cost}, delta_pct={cost_pct}%"
+                    f"Existing={expected_cost}, "
+                    f"Invoiced={actual_cost}, delta_pct={cost_pct}%"
                 ),
             )
         )
@@ -279,34 +338,60 @@ async def detect_receipt_discrepancies(
     weight_diff, weight_pct = await _exceeds_pct_tolerance(
         existing_sku.weight_kg, weight_kg, weight_tolerance_pct
     )
-    if weight_diff:
-        anomaly_type = AnomalyTypeEnum.OVERWEIGHT if weight_kg > existing_sku.weight_kg else AnomalyTypeEnum.UNDERWEIGHT
+    if weight_kg and weight_diff is not None and existing_sku.weight_kg is not None:
+        expected_weight = Decimal(str(existing_sku.weight_kg))
+        actual_weight = Decimal(str(weight_kg))
+        anomaly_type = (
+            AnomalyTypeEnum.OVERWEIGHT
+            if expected_weight > actual_weight
+            else AnomalyTypeEnum.UNDERWEIGHT
+        )
+        abs_pct = abs(weight_pct) if weight_pct is not None else Decimal("0")
         anomalies.append(
             Anomaly(
                 sku_code=existing_sku.sku_code,
                 anomaly_type=anomaly_type,
-                severity=await classify_severity(anomaly_type=anomaly_type, abs_variance_pct=abs(weight_pct)),
-                expected_value=existing_sku.weight_kg,
-                actual_value=Decimal(str(weight_kg)),
-                variance_value_eur=Decimal(str(abs(weight_kg - existing_sku.weight_kg))),
+                severity=await classify_severity(
+                    anomaly_type=anomaly_type, abs_variance_pct=abs_pct
+                ),
+                expected_value=expected_weight,
+                actual_value=actual_weight,
+                variance_value_eur=abs(actual_weight - expected_weight),
                 details=(
-                    f"Existing={existing_sku.weight_kg}, "
-                    f"Received={weight_kg}, delta_pct={weight_pct}%"
+                    f"Existing={expected_weight}, "
+                    f"Received={actual_weight}, delta_pct={abs_pct}%"
                 ),
             )
         )
 
     incoming_name = product_data.get("product_name")
-    if incoming_name and existing_sku.product_name.strip().lower() != incoming_name.strip().lower():
+    if (
+        incoming_name
+        and existing_sku.product_name.strip().lower() != incoming_name.strip().lower()
+    ):
         anomalies.append(
             Anomaly(
                 sku_code=existing_sku.sku_code,
                 anomaly_type=AnomalyTypeEnum.NAME_MISMATCH,
-                severity=await classify_severity(anomaly_type=AnomalyTypeEnum.NAME_MISMATCH),
+                severity=await classify_severity(
+                    anomaly_type=AnomalyTypeEnum.NAME_MISMATCH
+                ),
                 details=f"Existing='{existing_sku.product_name}', Received='{incoming_name}'",
             )
         )
 
+    incoming_currency = product_data.get("currency")
+    if incoming_currency and incoming_currency != existing_sku.currency:
+        anomalies.append(
+            Anomaly(
+                sku_code=existing_sku.sku_code,
+                anomaly_type=AnomalyTypeEnum.CURRENCY_MISMATCH,
+                severity= await classify_severity(
+                    anomaly_type=AnomalyTypeEnum.CURRENCY_MISMATCH
+                ),
+                details=f"Existing='{existing_sku.currency}', Received='{incoming_currency}'"
+            )
+        )
     if anomalies:
         db.add_all(anomalies)
         await db.flush()
@@ -322,7 +407,7 @@ async def create_or_update_sku_location(
     location_code: str | None = None,
 ) -> tuple[SkuLocation, list[Anomaly]]:
     anomalies: list[Anomaly] = []
-    
+
     if location_code:
         stmt = (
             select(SkuLocation)
@@ -348,7 +433,9 @@ async def create_or_update_sku_location(
             anomaly = Anomaly(
                 sku_code=sku.sku_code,
                 anomaly_type=AnomalyTypeEnum.NEGATIVE_STOCK,
-                severity=await classify_severity(anomaly_type=AnomalyTypeEnum.NEGATIVE_STOCK, negative_stock=True),
+                severity=await classify_severity(
+                    anomaly_type=AnomalyTypeEnum.NEGATIVE_STOCK, negative_stock=True
+                ),
                 details=f"Location={sku_location.location_code}, qty={sku_location.quantity_on_hand}",
             )
             db.add(anomaly)
@@ -375,9 +462,11 @@ async def create_or_update_sku_location(
             detail="No free active warehouse locations available. Assign a location manually.",
         )
 
-    has_primary_stmt = select(SkuLocation.id).where(
-        and_(SkuLocation.sku_id == sku.id, SkuLocation.is_primary.is_(True))
-    ).limit(1)
+    has_primary_stmt = (
+        select(SkuLocation.id)
+        .where(and_(SkuLocation.sku_id == sku.id, SkuLocation.is_primary.is_(True)))
+        .limit(1)
+    )
     has_primary = (await db.execute(has_primary_stmt)).scalar_one_or_none() is not None
 
     sku_location = SkuLocation(
@@ -393,20 +482,19 @@ async def create_or_update_sku_location(
     return sku_location, anomalies
 
 
-async def invoice_create_service(db: AsyncSession, sku: SKU, payload: dict) -> InvoiceLine:
+async def invoice_create_service(
+    db: AsyncSession, sku: SKU, payload: dict
+) -> InvoiceLine:
     invoice_id = payload.get("invoice_id")
     sku_code = payload.get("sku_code")
     stmt = select(InvoiceLine).where(
-        and_(
-            InvoiceLine.invoice_id == invoice_id,
-            InvoiceLine.sku_code == sku_code
-        )
+        and_(InvoiceLine.invoice_id == invoice_id, InvoiceLine.sku_code == sku_code)
     )
     existing_invoice = (await db.execute(stmt)).scalar_one_or_none()
     if existing_invoice:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invoice ID {invoice_id} with SKU {sku_code} already exists"
+            detail=f"Invoice ID {invoice_id} with SKU {sku_code} already exists",
         )
     invoice = InvoiceLine(
         invoice_id=invoice_id,
@@ -414,22 +502,27 @@ async def invoice_create_service(db: AsyncSession, sku: SKU, payload: dict) -> I
         sku_code=sku_code,
         invoiced_qty=payload.get("invoiced_qty"),
         invoiced_unit_cost=payload.get("standard_unit_cost"),
-        invoice_date=payload.get("invoice_date")
+        invoice_date=payload.get("invoice_date"),
     )
     db.add(invoice)
     await db.flush()
     return invoice
 
+
 async def goods_received_service(db: AsyncSession, product_data: dict):
     quantity = Decimal(str(product_data.get("invoiced_qty")))
     if quantity <= Decimal("0"):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, 
-            detail="Quantity must be positive."
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Quantity must be positive.",
         )
 
     try:
-        stmt = select(SKU).where(SKU.sku_code == product_data["sku_code"]).with_for_update()
+        stmt = (
+            select(SKU)
+            .where(SKU.sku_code == product_data["sku_code"])
+            .with_for_update()
+        )
         sku = (await db.execute(stmt)).scalar_one_or_none()
 
         anomalies: list[Anomaly] = []
@@ -460,25 +553,35 @@ async def goods_received_service(db: AsyncSession, product_data: dict):
                 movement_type=MovementTypeEnum.RECEIVED,
                 quantity=quantity,
                 reference_id=product_data.get("reference_id"),
-                notes=product_data.get("notes")
+                notes=product_data.get("notes"),
             )
         )
         invoice = await invoice_create_service(db=db, sku=sku, payload=product_data)
         await db.commit()
         await db.refresh(invoice)
-        stmt_sku = select(SKU).where(SKU.sku_code == sku.sku_code).options(selectinload(SKU.locations))
-        sku_payload = await db.execute(stmt_sku)
+        stmt_sku = (
+            select(SKU)
+            .where(SKU.sku_code == sku.sku_code)
+            .options(selectinload(SKU.locations))
+        )
+        sku_model = (await db.execute(stmt_sku)).scalar_one_or_none()
+        if sku_model is None:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="SKU reload failed",
+            )
     except HTTPException:
         await db.rollback()
         raise
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=f"Conflicting receipt data. {exc}"
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Conflicting receipt data. {exc}",
         ) from exc
 
     return GoodReceivedRetrieveSchema(
-        sku=sku_payload.scalar_one_or_none(),
-        invoice=invoice,
-        anomalies=anomalies
+        sku=SkuListItemSchema.model_validate(sku_model),
+        invoice=InvoiceLineListItemSchema.model_validate(invoice),
+        anomalies=[AnomalyViewSchema.model_validate(anomaly) for anomaly in anomalies],
     )

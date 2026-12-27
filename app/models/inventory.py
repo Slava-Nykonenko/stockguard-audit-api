@@ -35,6 +35,7 @@ class AnomalyTypeEnum(str, enum.Enum):
     UNDERWEIGHT = "underweight"
     NAME_MISMATCH = "name_mismatch"
     NEGATIVE_STOCK = "negative_stock"
+    CURRENCY_MISMATCH = "currency_mismatch"
 
 
 class SeverityEnum(str, enum.Enum):
@@ -55,7 +56,7 @@ class SKU(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    
+
     locations: Mapped[list["SkuLocation"]] = relationship(
         back_populates="sku", cascade="all, delete-orphan"
     )
@@ -63,6 +64,7 @@ class SKU(Base):
 
 class SkuLocation(Base):
     """Tracks where a SKU is stored and detects occupied-bin collisions."""
+
     __tablename__ = "sku_locations"
     __table_args__ = (
         UniqueConstraint("location_code", "sku_code", name="uq_location_sku"),
@@ -74,7 +76,9 @@ class SkuLocation(Base):
     )
     sku_code: Mapped[str] = mapped_column(String(64), index=True)
     location_code: Mapped[str] = mapped_column(String(64), index=True)  # e.g. "A-04-B"
-    quantity_on_hand: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0.000"))
+    quantity_on_hand: Mapped[Decimal] = mapped_column(
+        Numeric(14, 3), default=Decimal("0.000")
+    )
     is_primary: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -85,6 +89,7 @@ class SkuLocation(Base):
 
 class Location(Base):
     """Represents a physical storage location in the warehouse."""
+
     __tablename__ = "locations"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -95,9 +100,11 @@ class Location(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    
+
+
 class StockMovement(Base):
     """Append-only inventory ledger."""
+
     __tablename__ = "stock_movements"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -149,12 +156,14 @@ class Anomaly(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     run_id: Mapped[int | None] = mapped_column(
-        ForeignKey("reconciliation_runs.id", ondelete="SET NULL"), 
-        nullable=True, 
-        index=True
+        ForeignKey("reconciliation_runs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     sku_code: Mapped[str] = mapped_column(String(64), index=True)
-    anomaly_type: Mapped[AnomalyTypeEnum] = mapped_column(Enum(AnomalyTypeEnum), index=True)
+    anomaly_type: Mapped[AnomalyTypeEnum] = mapped_column(
+        Enum(AnomalyTypeEnum), index=True
+    )
     severity: Mapped[SeverityEnum] = mapped_column(Enum(SeverityEnum), index=True)
     expected_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
     actual_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
