@@ -169,5 +169,8 @@ class Anomaly(Base):
     actual_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
     variance_value_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     details: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
     run: Mapped["ReconciliationRun"] = relationship(back_populates="anomalies")
