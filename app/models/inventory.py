@@ -75,7 +75,7 @@ class SkuLocation(Base):
         ForeignKey("skus.id", ondelete="CASCADE"), index=True
     )
     sku_code: Mapped[str] = mapped_column(String(64), index=True)
-    location_code: Mapped[str] = mapped_column(String(64), index=True)  # e.g. "A-04-B"
+    location_code: Mapped[str] = mapped_column(String(64), index=True)
     quantity_on_hand: Mapped[Decimal] = mapped_column(
         Numeric(14, 3), default=Decimal("0.000")
     )
