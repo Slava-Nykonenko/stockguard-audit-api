@@ -60,7 +60,7 @@ class SkuLocationListItemSchema(SkuLocationBaseSchema):
 
 
 class SkuLocationListSchema(PaginatedResponse[SkuLocationListItemSchema]):
-    items_response: list[SkuLocationListItemSchema] = []
+    pass
 
 
 class SkuLocationFilterParams(FilterParams):
@@ -195,7 +195,7 @@ class StockMovementUpdateSchema(BaseModel):
 
 class StockMovementListViewSchema(StockMovementBaseSchema):
     id: int = Field(..., description="The unique identifier for the stock movement")
-    created_at: datetime = Field(
+    occurred_at: datetime = Field(
         ..., description="The timestamp when the stock movement was created"
     )
 
@@ -362,7 +362,7 @@ class AnomalyFilterParams(FilterParams):
             "Options: orphan_sku, missing_stock, surplus_stock, overbilled, "
             "underbilled, overweight, underweight, name_mismatch, "
             "negative_stock, currency_mismatch."
-        )
+        ),
     )
     severity: SeverityEnum | None = Field(
         None,
@@ -407,8 +407,7 @@ class AnomalyViewSchema(AnomalyListItemSchema):
         None, description="Additional details about the anomaly"
     )
     run: ReconciliationRunViewSchema | None = Field(
-        None, 
-        description="The related ReconciliationRun (if the anomaly is reconciled)"
+        None, description="The related ReconciliationRun (if the anomaly is reconciled)"
     )
 
 
@@ -427,6 +426,34 @@ class GoodReceivedRetrieveSchema(BaseModel):
     sku: SkuListItemSchema
     invoice: InvoiceLineListItemSchema
     anomalies: list[AnomalyViewSchema]
+
+
+class GoodsDispatchSchema(BaseModel):
+    sku_code: str = Field(
+        ..., min_length=3, max_length=20, description="The code of the product"
+    )
+    quantity: Decimal = Field(
+        ..., gt=0, description="Quantity of the product to be dispatched"
+    )
+    reference_id: str | None = Field(
+        None,
+        max_length=100,
+        description="An optional reference ID for the goods to be dispatched",
+    )
+    notes: str | None = Field(
+        None, description="Notes to be added to a StockMovement instance (optional)"
+    )
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class GoodsDispatchRetrieveSchema(BaseModel):
+    sku: SkuListItemSchema
+    pick_from: list[tuple[str, Decimal]]
+    total_quantity: Decimal
+    stock_movement: StockMovementViewSchema
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 ReconciliationRunViewSchema.model_rebuild()

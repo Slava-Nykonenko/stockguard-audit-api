@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
@@ -9,6 +9,8 @@ from app.schemas.inventory import (
     AnomalyListViewSchema,
     AnomalyViewSchema,
     GoodReceivedRetrieveSchema,
+    GoodsDispatchRetrieveSchema,
+    GoodsDispatchSchema,
     GoodsReceivedSchema,
     SkuCreateSchema,
     SkuFilterParams,
@@ -26,6 +28,7 @@ from app.services.inventory import (
     get_sku_location_by_id,
     get_sku_locations_list,
     get_skus_list,
+    goods_dispatch_service,
     goods_received_service,
     sku_create_service,
     sku_delete_service,
@@ -127,6 +130,7 @@ async def goods_received(
 ):
     return await goods_received_service(db=db, product_data=payload.model_dump())
 
+
 @router.get("/amomalies", response_model=AnomalyListViewSchema)
 async def get_anomalies(
     request: Request,
@@ -152,3 +156,11 @@ async def get_anomalies(
 @router.get("/anomalies/{id}", response_model=AnomalyViewSchema)
 async def anomaly_retrieve(id: int, db: AsyncSession = Depends(get_db)):
     return await anomaly_retrieve_service(db=db, anomaly_id=id)
+
+
+@router.post("/goods_dispatch", response_model=GoodsDispatchRetrieveSchema)
+async def goods_dispatch(
+    payload: GoodsDispatchSchema, db: AsyncSession = Depends(get_db)
+):
+    dispatching_data = payload.model_dump(exclude_none=True)
+    return await goods_dispatch_service(db=db, dispatching_data=dispatching_data)
