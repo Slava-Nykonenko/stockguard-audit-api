@@ -4,6 +4,7 @@ from app.core.config import settings
 from app.core.db import engine
 
 from app.routes.inventory import router as inventory_router
+from app.routes.reconciliation import router as reconciliation_router
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -20,3 +21,4 @@ async def health_check():
 
 
 app.include_router(inventory_router)
+app.include_router(reconciliation_router)
