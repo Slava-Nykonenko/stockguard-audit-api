@@ -133,13 +133,37 @@ class InvoiceLine(Base):
     invoice_date: Mapped[date] = mapped_column(Date, index=True)
 
 
+class ReconciliationBalance(Base):
+    __tablename__ = "reconciliation_balances"
+    __table_args__ = (
+        UniqueConstraint("run_id", "sku_code", name="uq_run_sku_balance"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("reconciliation_runs.id", ondelete="CASCADE"), index=True
+    )
+    sku_code: Mapped[str] = mapped_column(String(64), index=True)
+    opening_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    period_delta_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    expected_closing_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    actual_closing_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    variance_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    variance_value_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    run: Mapped["ReconciliationRun"] = relationship(back_populates="balances")
+
+
 class ReconciliationRun(Base):
     __tablename__ = "reconciliation_runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     period_start: Mapped[date] = mapped_column(Date)
     period_end: Mapped[date] = mapped_column(Date)
-    tolerance_pct: Mapped[Decimal] = mapped_column(Numeric(6, 4))
+    tolerance_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2))
     total_skus_checked: Mapped[int] = mapped_column(default=0)
     anomalies_found: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(
@@ -147,6 +171,9 @@ class ReconciliationRun(Base):
     )
 
     anomalies: Mapped[list["Anomaly"]] = relationship(
+        back_populates="run", cascade="all, delete-orphan"
+    )
+    balances: Mapped[list["ReconciliationBalance"]] = relationship(
         back_populates="run", cascade="all, delete-orphan"
     )
 
@@ -175,26 +202,3 @@ class Anomaly(Base):
 
     run: Mapped["ReconciliationRun"] = relationship(back_populates="anomalies")
 
-
-class ReconciliationBalance(Base):
-    __tablename__ = "reconciliation_balances"
-    __table_args__ = (
-        UniqueConstraint("run_id", "sku_code", name="uq_run_sku_balance"),
-    )
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    run_id: Mapped[int] = mapped_column(
-        ForeignKey("reconciliation_runs.id", ondelete="CASCADE"), index=True
-    )
-    sku_code: Mapped[str] = mapped_column(String(64), index=True)
-    opening_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
-    period_delta_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
-    expected_closing_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
-    actual_closing_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
-    variance_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3))
-    variance_value_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-
-    run: Mapped["ReconciliationRun"] = relationship(back_populates="balances")
