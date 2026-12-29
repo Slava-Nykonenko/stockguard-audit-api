@@ -17,6 +17,7 @@ from app.models.inventory import (  # noqa: F401
     ReconciliationRun,
     SkuLocation,
     StockMovement,
+    ReconciliationBalance,
 )
 
 # this is the Alembic Config object, which provides
