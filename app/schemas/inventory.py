@@ -160,49 +160,79 @@ class SkuUpdateSchema(BaseModel):
 
 
 # STOCK MOVEMENT SCHEMAS
-class StockMovementBaseSchema(BaseModel):
+class StockMovementMixin:
     sku_code: str = Field(
         ..., min_length=3, max_length=20, description="The code of the product"
     )
+    quantity: Decimal = Field(
+        ..., description="The product quantity the adjustment to be applied."
+    )
+    reference_id: str | None = Field(
+        None, description="An optional reference ID for the stock movement"
+    )
+    notes: str | None = Field(None, description="Optional notes about the stock movement")
+
+
+class StockMovementBaseSchema(BaseModel, StockMovementMixin):
     movement_type: MovementTypeEnum = Field(
         ..., description="The type of stock movement (e.g., 'IN', 'OUT')"
-    )
-    quantity: Decimal = Field(..., description="The quantity of the stock movement")
-    reference_id: str | None = Field(
-        None,
-        max_length=100,
-        description="An optional reference ID for the stock movement",
     )
     occurred_at: datetime | None = Field(
         None, description="The timestamp when the stock movement occurred"
     )
-    notes: str | None = Field(
-        None, description="Optional notes about the stock movement"
+
+    model_config = ConfigDict(from_attributes=True)
+
+    
+class StockMovementTransferSchema(BaseModel, StockMovementMixin):
+    source_location_code: str = Field(
+        ..., 
+        min_length=6, 
+        max_length=100, 
+        description=(
+            "The code of the location the product to be moved from (e.g. 'A01-001-001')."
+        )
+    )
+    target_location_code: str = Field(
+        ..., 
+        min_length=6, 
+        max_length=100, 
+        description=(
+            "The code of the location the product to be moved to (e.g. 'A01-001-001')."
+        )
     )
 
     model_config = ConfigDict(from_attributes=True)
 
 
-class StockMovementCreateSchema(StockMovementBaseSchema):
-    pass
-
-
-class StockMovementUpdateSchema(BaseModel):
-    notes: str | None = Field(
-        None, description="Optional notes about the stock movement"
+class StockMovementAdjustmentSchema(BaseModel, StockMovementMixin):
+    location_code: str | None = Field(
+        None, description="Optional location code the product to be moved to"
     )
+    
 
-
-class StockMovementListViewSchema(StockMovementBaseSchema):
+class StockMovementViewSchema(StockMovementBaseSchema):
     id: int = Field(..., description="The unique identifier for the stock movement")
     occurred_at: datetime = Field(
         ..., description="The timestamp when the stock movement was created"
     )
 
 
-class StockMovementViewSchema(StockMovementListViewSchema):
-    pass
+class StockMovementRetrieveMixin:
+    stock_movement: StockMovementViewSchema
+    anomalies: list["AnomalyListItemSchema"] = []
 
+
+class StockMovementTransferRetrieveSchema(BaseModel, StockMovementRetrieveMixin):
+    source_location_code: str
+    target_location_code: str
+    
+    model_config = ConfigDict(from_attributes=True)
+
+
+class StockMovementAdjustmentRetrieveSchema(BaseModel, StockMovementRetrieveMixin):
+    sku_location: SkuLocationListItemSchema | None = None
+    
 
 # INVOICE LINE SCHEMAS
 class InvoiceLineMixin:
@@ -224,9 +254,6 @@ class InvoiceLineBaseSchema(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-
-class InvoiceLineCreateSchema(InvoiceLineBaseSchema, InvoiceLineMixin):
-    pass
 
 
 class InvoiceLineUpdateSchema(BaseModel):
@@ -266,14 +293,9 @@ class ReconciliationRunBaseSchema(BaseModel):
     )
     tolerance_pct: Decimal = Field(
         ...,
-        ge=0,
-        le=100,
+        ge=Decimal("0"),
+        le=Decimal("100"),
         description="The tolerance percentage for discrepancies (e.g. 5.0 = 5%)",
-    )
-    total_skus_checked: int = Field(
-        ...,
-        ge=0,
-        description="The total number of SKUs checked during the reconciliation run",
     )
 
     model_config = ConfigDict(from_attributes=True)
@@ -290,35 +312,6 @@ class ReconciliationRunBaseSchema(BaseModel):
         return self
 
 
-class ReconciliationRunCreateSchema(ReconciliationRunBaseSchema):
-    pass
-
-
-class ReconciliationRunUpdateSchema(BaseModel):
-    period_start: date | None = Field(
-        None, description="The start date of the reconciliation period"
-    )
-    period_end: date | None = Field(
-        None, description="The end date of the reconciliation period"
-    )
-    tolerance_pct: Decimal | None = Field(
-        None,
-        ge=0,
-        le=100,
-        description="The tolerance percentage for discrepancies (e.g. 5.0 = 5%)",
-    )
-    total_skus_checked: int | None = Field(
-        None,
-        ge=0,
-        description="The total number of SKUs checked during the reconciliation run",
-    )
-    anomalies_found: int | None = Field(
-        None,
-        ge=0,
-        description="The total number of anomalies found during the reconciliation run",
-    )
-
-
 class ReconciliationRunListViewSchema(ReconciliationRunBaseSchema):
     id: int = Field(..., description="The unique identifier for the reconciliation run")
     created_at: datetime = Field(
@@ -332,6 +325,11 @@ class ReconciliationRunListViewSchema(ReconciliationRunBaseSchema):
 
 
 class ReconciliationRunViewSchema(ReconciliationRunListViewSchema):
+    total_skus_checked: int = Field(
+        ...,
+        ge=0,
+        description="The total number of SKUs checked during the reconciliation run",
+    )
     anomalies: list["AnomalyViewSchema"] = Field(
         ..., description="The list of anomalies found during the reconciliation run"
     )
@@ -406,9 +404,9 @@ class AnomalyViewSchema(AnomalyListItemSchema):
     details: str | None = Field(
         None, description="Additional details about the anomaly"
     )
-    run: ReconciliationRunViewSchema | None = Field(
-        None, description="The related ReconciliationRun (if the anomaly is reconciled)"
-    )
+    # run: ReconciliationRunViewSchema | None = Field(
+    #     None, description="The related ReconciliationRun (if the anomaly is reconciled)"
+    # )
 
 
 class GoodsReceivedSchema(SkuCreateSchema, InvoiceLineBaseSchema):

@@ -22,6 +22,7 @@ class MovementTypeEnum(str, enum.Enum):
     RECEIVED = "received"
     DISPATCH = "dispatch"
     CYCLE_COUNT = "cycle_count"
+    TRANSFER = "transfer"
     ADJUSTMENT = "adjustment"
 
 

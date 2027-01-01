@@ -1,5 +1,3 @@
-from typing import List, Optional
-
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,8 +18,13 @@ from app.schemas.inventory import (
     SkuLocationListSchema,
     SkuLocationViewSchema,
     SkuUpdateSchema,
+    StockMovementAdjustmentRetrieveSchema,
+    StockMovementAdjustmentSchema,
+    StockMovementTransferRetrieveSchema,
+    StockMovementTransferSchema,
 )
 from app.services.inventory import (
+    adjust_stock_service,
     anomaly_retrieve_service,
     get_anomalies_list,
     get_sku_by_id,
@@ -33,6 +36,7 @@ from app.services.inventory import (
     sku_create_service,
     sku_delete_service,
     sku_update_service,
+    transfer_stock_service,
 )
 
 
@@ -131,7 +135,7 @@ async def goods_received(
     return await goods_received_service(db=db, product_data=payload.model_dump())
 
 
-@router.get("/amomalies", response_model=AnomalyListViewSchema)
+@router.get("/anomalies", response_model=AnomalyListViewSchema)
 async def get_anomalies(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -164,3 +168,18 @@ async def goods_dispatch(
 ):
     dispatching_data = payload.model_dump(exclude_none=True)
     return await goods_dispatch_service(db=db, dispatching_data=dispatching_data)
+
+
+@router.post("/movements/transfer", response_model=StockMovementTransferRetrieveSchema)
+async def transfer_stock(
+    payload: StockMovementTransferSchema, 
+    db: AsyncSession = Depends(get_db)
+):
+    movement_data = payload.model_dump(exclude_none=True)
+    return await transfer_stock_service(payload=movement_data, db=db)
+
+
+@router.post("/movements/adjust", response_model=StockMovementAdjustmentRetrieveSchema)
+async def stock_adjustment(payload: StockMovementAdjustmentSchema, db: AsyncSession = Depends(get_db)):
+    movement_data = payload.model_dump(exclude_none=True)
+    return await adjust_stock_service(payload=movement_data, db=db)

@@ -24,11 +24,12 @@ from app.schemas.inventory import (
     GoodReceivedRetrieveSchema,
     GoodsDispatchRetrieveSchema,
     InvoiceLineListItemSchema,
-    ReconciliationRunListViewSchema,
     SkuListItemSchema,
     SkuListViewSchema,
     SkuLocationListItemSchema,
     SkuLocationListSchema,
+    StockMovementAdjustmentRetrieveSchema,
+    StockMovementTransferRetrieveSchema,
     StockMovementViewSchema,
 )
 from app.utils.helpers import pagination_helper
@@ -873,4 +874,204 @@ async def goods_dispatch_service(db: AsyncSession, dispatching_data: dict):
         pick_from=pick_from,
         total_quantity=quantity,
         stock_movement=StockMovementViewSchema.model_validate(stock_movement),
+    )
+
+
+async def transfer_stock_service(
+    db: AsyncSession,
+    payload: dict
+):
+    qty = _parse_positive_decimal(payload.get("quantity"), "quantity")
+    source_location_code = payload.get("source_location_code")
+    target_location_code = payload.get("target_location_code")
+    if source_location_code == target_location_code:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Source and target locations must be different.",
+        )
+
+    sku = (
+        await db.execute(select(SKU).where(SKU.sku_code == payload.get("sku_code")))
+    ).scalar_one_or_none()
+    if sku is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SKU not found.")
+
+    first_code, second_code = sorted([source_location_code, target_location_code])
+    rows = (
+        await db.execute(
+            select(SkuLocation)
+            .where(
+                SkuLocation.sku_id == sku.id,
+                SkuLocation.location_code.in_([first_code, second_code]),
+            )
+            .with_for_update()
+        )
+    ).scalars().all()
+    by_code = {row.location_code: row for row in rows}
+
+    src = by_code.get(source_location_code)
+    if src is None or src.quantity_on_hand < qty:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Insufficient stock in source location.",
+        )
+
+    dst = by_code.get(target_location_code)
+    if dst is None:
+        dst_loc = (
+            await db.execute(
+                select(Location)
+                .where(
+                    Location.location_code == target_location_code,
+                    Location.is_active.is_(True),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if dst_loc is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Target active location not found.",
+            )
+        has_primary = (
+            await db.execute(
+                select(SkuLocation.id).where(
+                    SkuLocation.sku_id == sku.id, SkuLocation.is_primary.is_(True)
+                )
+            )
+        ).scalar_one_or_none() is not None
+        dst = SkuLocation(
+            sku_id=sku.id,
+            sku_code=sku.sku_code,
+            location_code=target_location_code,
+            quantity_on_hand=Decimal("0"),
+            is_primary=not has_primary,
+        )
+        dst_loc.is_free = False
+        db.add(dst)
+        await db.flush()
+
+    src.quantity_on_hand -= qty
+    dst.quantity_on_hand += qty
+
+    remaining_src = (
+        await db.execute(
+            select(func.coalesce(func.sum(SkuLocation.quantity_on_hand), Decimal("0"))).where(
+                SkuLocation.location_code == source_location_code
+            )
+        )
+    ).scalar_one()
+    if remaining_src == Decimal("0"):
+        src_loc = (
+            await db.execute(
+                select(Location)
+                .where(Location.location_code == source_location_code)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if src_loc and src_loc.is_active:
+            src_loc.is_free = True
+    notes = payload.get("notes") or f"Transfer {source_location_code} -> {target_location_code}"
+    reference_id = payload.get("reference_id")
+    stock_movement = StockMovement(
+        sku_code=sku.sku_code,
+        movement_type=MovementTypeEnum.TRANSFER,
+        quantity=qty,
+        reference_id=reference_id,
+        notes=notes
+    )
+    db.add(stock_movement)
+    await db.commit()
+    await db.refresh(stock_movement)
+    return StockMovementTransferRetrieveSchema(
+        stock_movement=StockMovementViewSchema.model_validate(stock_movement),
+        source_location_code=src.location_code,
+        target_location_code=dst.location_code
+    )
+    
+    
+async def adjust_stock_service(
+    db: AsyncSession,
+    payload: dict
+):
+    delta_quantity = payload.get("quantity")
+    sku_code = payload.get("sku_code")
+    location_code = payload.get("location_code")
+    reference_id = payload.get("reference_id")
+    notes = payload.get("notes")
+    anomalies: list[Anomaly] = []
+    sku_location: SkuLocation = None
+    if delta_quantity == Decimal("0"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Adjustment quantity cannot be zero.",
+        )
+
+    sku = (
+        await db.execute(
+            select(SKU).where(SKU.sku_code == sku_code).with_for_update()
+        )
+    ).scalar_one_or_none()
+
+    if sku is None:
+        anomaly = Anomaly(
+            sku_code=sku_code,
+            anomaly_type=AnomalyTypeEnum.ORPHAN_SKU,
+            severity=classify_severity(anomaly_type=AnomalyTypeEnum.ORPHAN_SKU),
+            actual_value=delta_quantity,
+            details=f"Adjustment for unknown SKU {sku_code}: delta={delta_quantity}, notes={notes}",
+        )
+        db.add(anomaly)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Unknown SKU; logged ORPHAN_SKU anomaly without creating master SKU.",
+        )
+
+    if delta_quantity < Decimal("0"):
+        qty = abs(delta_quantity)
+        plan = await _select_bins_for_dispatch(
+            db=db, sku_id=sku.id, quantity=qty, location_code=location_code
+        )
+        for loc, take in plan:
+            loc.quantity_on_hand -= take
+        anomaly_type = AnomalyTypeEnum.MISSING_STOCK
+        movement_qty = -qty
+    else:
+        sku_location, loc_anomaly = await create_or_update_sku_location(
+            db=db, sku=sku, quantity=delta_quantity, location_code=location_code
+        )
+        anomaly_type = AnomalyTypeEnum.SURPLUS_STOCK
+        movement_qty = delta_quantity
+        anomalies.extend(loc_anomaly)
+
+    eur_impact = (abs(delta_quantity) * sku.standard_unit_cost).quantize(
+        TWO_DP, rounding=ROUND_HALF_UP
+    )
+    anomaly = Anomaly(
+        sku_code=sku.sku_code,
+        anomaly_type=anomaly_type,
+        severity=classify_severity(
+            anomaly_type=anomaly_type, abs_variance_eur=eur_impact
+        ),
+        expected_value=Decimal("0"),
+        actual_value=delta_quantity,
+        variance_value_eur=eur_impact,
+        details=notes or f"Manual adjustment ref={reference_id}",
+    )
+    db.add(anomaly)
+    stock_movement = StockMovement(
+        sku_code=sku.sku_code,
+        movement_type=MovementTypeEnum.ADJUSTMENT,
+        quantity=movement_qty,
+        reference_id=reference_id,
+        notes=notes,
+    )
+    db.add(stock_movement)
+    await db.commit()
+    await db.refresh(stock_movement)
+    return StockMovementAdjustmentRetrieveSchema(
+        sku_location=SkuLocationListItemSchema.model_validate(sku_location) if sku_location else None,
+        stock_movement=StockMovementViewSchema.model_validate(stock_movement),
+        anomalies=[AnomalyListItemSchema.model_validate(anomaly)]
     )
