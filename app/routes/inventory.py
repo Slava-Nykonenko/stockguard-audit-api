@@ -172,14 +172,15 @@ async def goods_dispatch(
 
 @router.post("/movements/transfer", response_model=StockMovementTransferRetrieveSchema)
 async def transfer_stock(
-    payload: StockMovementTransferSchema, 
-    db: AsyncSession = Depends(get_db)
+    payload: StockMovementTransferSchema, db: AsyncSession = Depends(get_db)
 ):
     movement_data = payload.model_dump(exclude_none=True)
     return await transfer_stock_service(payload=movement_data, db=db)
 
 
 @router.post("/movements/adjust", response_model=StockMovementAdjustmentRetrieveSchema)
-async def stock_adjustment(payload: StockMovementAdjustmentSchema, db: AsyncSession = Depends(get_db)):
+async def stock_adjustment(
+    payload: StockMovementAdjustmentSchema, db: AsyncSession = Depends(get_db)
+):
     movement_data = payload.model_dump(exclude_none=True)
     return await adjust_stock_service(payload=movement_data, db=db)

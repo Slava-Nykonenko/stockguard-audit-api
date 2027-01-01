@@ -170,7 +170,9 @@ class StockMovementMixin:
     reference_id: str | None = Field(
         None, description="An optional reference ID for the stock movement"
     )
-    notes: str | None = Field(None, description="Optional notes about the stock movement")
+    notes: str | None = Field(
+        None, description="Optional notes about the stock movement"
+    )
 
 
 class StockMovementBaseSchema(BaseModel, StockMovementMixin):
@@ -183,23 +185,23 @@ class StockMovementBaseSchema(BaseModel, StockMovementMixin):
 
     model_config = ConfigDict(from_attributes=True)
 
-    
+
 class StockMovementTransferSchema(BaseModel, StockMovementMixin):
     source_location_code: str = Field(
-        ..., 
-        min_length=6, 
-        max_length=100, 
+        ...,
+        min_length=6,
+        max_length=100,
         description=(
             "The code of the location the product to be moved from (e.g. 'A01-001-001')."
-        )
+        ),
     )
     target_location_code: str = Field(
-        ..., 
-        min_length=6, 
-        max_length=100, 
+        ...,
+        min_length=6,
+        max_length=100,
         description=(
             "The code of the location the product to be moved to (e.g. 'A01-001-001')."
-        )
+        ),
     )
 
     model_config = ConfigDict(from_attributes=True)
@@ -209,7 +211,7 @@ class StockMovementAdjustmentSchema(BaseModel, StockMovementMixin):
     location_code: str | None = Field(
         None, description="Optional location code the product to be moved to"
     )
-    
+
 
 class StockMovementViewSchema(StockMovementBaseSchema):
     id: int = Field(..., description="The unique identifier for the stock movement")
@@ -218,21 +220,23 @@ class StockMovementViewSchema(StockMovementBaseSchema):
     )
 
 
-class StockMovementRetrieveMixin:
+class StockMovementRetrieveBaseSchema(BaseModel):
     stock_movement: StockMovementViewSchema
     anomalies: list["AnomalyListItemSchema"] = []
 
-
-class StockMovementTransferRetrieveSchema(BaseModel, StockMovementRetrieveMixin):
-    source_location_code: str
-    target_location_code: str
-    
     model_config = ConfigDict(from_attributes=True)
 
 
-class StockMovementAdjustmentRetrieveSchema(BaseModel, StockMovementRetrieveMixin):
+class StockMovementTransferRetrieveSchema(StockMovementRetrieveBaseSchema):
+    source_location_code: str
+    target_location_code: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class StockMovementAdjustmentRetrieveSchema(StockMovementRetrieveBaseSchema):
     sku_location: SkuLocationListItemSchema | None = None
-    
+
 
 # INVOICE LINE SCHEMAS
 class InvoiceLineMixin:
@@ -253,7 +257,6 @@ class InvoiceLineBaseSchema(BaseModel):
     invoiced_qty: Decimal = Field(..., gt=0, description="The quantity invoiced")
 
     model_config = ConfigDict(from_attributes=True)
-
 
 
 class InvoiceLineUpdateSchema(BaseModel):

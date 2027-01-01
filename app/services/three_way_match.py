@@ -31,7 +31,9 @@ class MatchSummary:
     balances: list[ReconciliationBalance]
 
 
-def _period_bounds_utc(period_start: date, period_end: date) -> tuple[datetime, datetime]:
+def _period_bounds_utc(
+    period_start: date, period_end: date
+) -> tuple[datetime, datetime]:
     start_dt = datetime.combine(period_start, time.min, tzinfo=timezone.utc)
     end_exclusive_dt = datetime.combine(period_end, time.min, tzinfo=timezone.utc)
 
@@ -66,8 +68,7 @@ async def _load_opening_balances(
         )
     )
     snapshots = {
-        code: Decimal(qty)
-        for code, qty in (await db.execute(snap_stmt)).all()
+        code: Decimal(qty) for code, qty in (await db.execute(snap_stmt)).all()
     }
 
     missing_codes = sku_codes - set(snapshots)
@@ -169,9 +170,6 @@ async def run_three_way_match(
         sku = sku_map.get(inv.sku_code)
         if sku is None:
             continue
-        if inv.sku_code and sku.currency != "EUR":
-            # Keep EUR variance consistent; extend with FX conversion when needed
-            pass
 
         exceeded, pct = _exceeds_pct_tolerance(
             sku.standard_unit_cost, inv.invoiced_unit_cost, tolerance_pct

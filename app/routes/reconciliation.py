@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 from app.core.db import get_db
 from app.models.inventory import ReconciliationRun
 from app.schemas.inventory import (
-    ReconciliationRunCreateSchema,
+    ReconciliationRunBaseSchema,
     ReconciliationRunViewSchema,
 )
 from app.services.three_way_match import run_three_way_match as execute_three_way_match
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/reconciliations", tags=["Reconciliations"])
     status_code=status.HTTP_201_CREATED,
 )
 async def create_reconciliation_run(
-    params: ReconciliationRunCreateSchema,
+    params: ReconciliationRunBaseSchema,
     db: AsyncSession = Depends(get_db),
 ) -> ReconciliationRunViewSchema:
     run = ReconciliationRun(

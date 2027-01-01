@@ -877,16 +877,25 @@ async def goods_dispatch_service(db: AsyncSession, dispatching_data: dict):
     )
 
 
-async def transfer_stock_service(
-    db: AsyncSession,
-    payload: dict
-):
+async def transfer_stock_service(db: AsyncSession, payload: dict):
     qty = _parse_positive_decimal(payload.get("quantity"), "quantity")
-    source_location_code = payload.get("source_location_code")
-    target_location_code = payload.get("target_location_code")
+    raw_src = payload.get("source_location_code")
+    raw_dst = payload.get("target_location_code")
+    if (
+        not isinstance(raw_src, str)
+        or not isinstance(raw_dst, str)
+        or not raw_src
+        or not raw_dst
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="source_location_code and target_location_code are required.",
+        )
+    source_location_code: str = raw_src
+    target_location_code: str = raw_dst
     if source_location_code == target_location_code:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Source and target locations must be different.",
         )
 
@@ -894,25 +903,31 @@ async def transfer_stock_service(
         await db.execute(select(SKU).where(SKU.sku_code == payload.get("sku_code")))
     ).scalar_one_or_none()
     if sku is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="SKU not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="SKU not found."
+        )
 
     first_code, second_code = sorted([source_location_code, target_location_code])
     rows = (
-        await db.execute(
-            select(SkuLocation)
-            .where(
-                SkuLocation.sku_id == sku.id,
-                SkuLocation.location_code.in_([first_code, second_code]),
+        (
+            await db.execute(
+                select(SkuLocation)
+                .where(
+                    SkuLocation.sku_id == sku.id,
+                    SkuLocation.location_code.in_([first_code, second_code]),
+                )
+                .with_for_update()
             )
-            .with_for_update()
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     by_code = {row.location_code: row for row in rows}
 
     src = by_code.get(source_location_code)
     if src is None or src.quantity_on_hand < qty:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Insufficient stock in source location.",
         )
 
@@ -956,9 +971,9 @@ async def transfer_stock_service(
 
     remaining_src = (
         await db.execute(
-            select(func.coalesce(func.sum(SkuLocation.quantity_on_hand), Decimal("0"))).where(
-                SkuLocation.location_code == source_location_code
-            )
+            select(
+                func.coalesce(func.sum(SkuLocation.quantity_on_hand), Decimal("0"))
+            ).where(SkuLocation.location_code == source_location_code)
         )
     ).scalar_one()
     if remaining_src == Decimal("0"):
@@ -971,46 +986,63 @@ async def transfer_stock_service(
         ).scalar_one_or_none()
         if src_loc and src_loc.is_active:
             src_loc.is_free = True
-    notes = payload.get("notes") or f"Transfer {source_location_code} -> {target_location_code}"
+    notes = (
+        payload.get("notes")
+        or f"Transfer {source_location_code} -> {target_location_code}"
+    )
     reference_id = payload.get("reference_id")
     stock_movement = StockMovement(
         sku_code=sku.sku_code,
         movement_type=MovementTypeEnum.TRANSFER,
         quantity=qty,
         reference_id=reference_id,
-        notes=notes
+        notes=notes,
     )
     db.add(stock_movement)
-    await db.commit()
-    await db.refresh(stock_movement)
+    try:
+        await db.commit()
+        await db.refresh(stock_movement)
+    except HTTPException:
+        await db.rollback()
+        raise
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Conflicting data. {exc}",
+        ) from exc
+
     return StockMovementTransferRetrieveSchema(
         stock_movement=StockMovementViewSchema.model_validate(stock_movement),
         source_location_code=src.location_code,
-        target_location_code=dst.location_code
+        target_location_code=dst.location_code,
     )
-    
-    
-async def adjust_stock_service(
-    db: AsyncSession,
-    payload: dict
-):
-    delta_quantity = payload.get("quantity")
+
+
+async def adjust_stock_service(db: AsyncSession, payload: dict):
+    raw_delta = payload.get("quantity")
+    if raw_delta is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Quantity is required.",
+        )
+    delta_quantity = (
+        raw_delta if isinstance(raw_delta, Decimal) else Decimal(str(raw_delta))
+    )
     sku_code = payload.get("sku_code")
     location_code = payload.get("location_code")
     reference_id = payload.get("reference_id")
     notes = payload.get("notes")
     anomalies: list[Anomaly] = []
-    sku_location: SkuLocation = None
+    sku_location: SkuLocation | None = None
     if delta_quantity == Decimal("0"):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Adjustment quantity cannot be zero.",
         )
 
     sku = (
-        await db.execute(
-            select(SKU).where(SKU.sku_code == sku_code).with_for_update()
-        )
+        await db.execute(select(SKU).where(SKU.sku_code == sku_code).with_for_update())
     ).scalar_one_or_none()
 
     if sku is None:
@@ -1024,7 +1056,7 @@ async def adjust_stock_service(
         db.add(anomaly)
         await db.commit()
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Unknown SKU; logged ORPHAN_SKU anomaly without creating master SKU.",
         )
 
@@ -1068,10 +1100,23 @@ async def adjust_stock_service(
         notes=notes,
     )
     db.add(stock_movement)
-    await db.commit()
-    await db.refresh(stock_movement)
+    try:
+        await db.commit()
+        await db.refresh(stock_movement)
+    except HTTPException:
+        await db.rollback()
+        raise
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Conflicting data. {exc}",
+        ) from exc
+
     return StockMovementAdjustmentRetrieveSchema(
-        sku_location=SkuLocationListItemSchema.model_validate(sku_location) if sku_location else None,
+        sku_location=SkuLocationListItemSchema.model_validate(sku_location)
+        if sku_location
+        else None,
         stock_movement=StockMovementViewSchema.model_validate(stock_movement),
-        anomalies=[AnomalyListItemSchema.model_validate(anomaly)]
+        anomalies=[AnomalyListItemSchema.model_validate(anomaly)],
     )

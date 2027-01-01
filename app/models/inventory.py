@@ -202,4 +202,3 @@ class Anomaly(Base):
     )
 
     run: Mapped["ReconciliationRun"] = relationship(back_populates="anomalies")
-
